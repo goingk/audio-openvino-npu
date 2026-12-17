@@ -1,0 +1,22 @@
+{
+  "backend": "openvino-genai",
+  "label": "stable",
+  "device": "NPU",
+  "precision": "float16",
+  "model_dir": "D:\\project\\audio\\asr\\models\\Qwen3-ASR-0.6B-ov-fp16",
+  "cache_dir": "D:\\project\\audio\\asr\\benchmark\\ov_cache\\stable_npu",
+  "language": "Chinese",
+  "max_new_tokens": 128,
+  "warmup_runs": 1,
+  "python_version": "3.12.16",
+  "openvino_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+  "openvino_genai_version": "2026.4.1.0-3408-ab01d1771e4",
+  "openvino_tokenizers_version": "2026.4.1.0",
+  "status": "error",
+  "stage": "pipeline_init",
+  "audio_seconds": 10.161,
+  "cache_bytes_before": 0,
+  "error": "Traceback (most recent call last):\n  File \"D:\\project\\audio\\asr\\benchmark\\genai_benchmark.py\", line 122, in <module>\n    pipe = ov_genai.ASRPipeline(str(model_dir), args.device, CACHE_DIR=str(cache_dir))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: Exception from src\\inference\\src\\cpp\\core.cpp:135:\nException from src\\inference\\src\\dev\\plugin.cpp:54:\nException from src\\plugins\\intel_npu\\src\\plugin\\src\\plugin.cpp:560:\nException from src\\plugins\\intel_npu\\src\\compiler_adapter\\src\\compiler_impl.cpp:323:\nCompilation failed. vclAllocatedExecutableCreate4 result: 0x78000004 - [NPU_VCL] Compiler returned msg:\nReshape node 'aten::view/Reshape': expected exactly 1 dynamic output bound dimension, got 3\n\n\n\n\n",
+  "peak_working_set_mb": 231.79264,
+  "cache_bytes_after": 0
+}

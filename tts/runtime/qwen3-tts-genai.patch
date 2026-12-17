@@ -1,0 +1,1876 @@
+diff --git a/src/cpp/include/openvino/genai/speech_generation/text2speech_pipeline.hpp b/src/cpp/include/openvino/genai/speech_generation/text2speech_pipeline.hpp
+index d5916385..c4d08178 100644
+--- a/src/cpp/include/openvino/genai/speech_generation/text2speech_pipeline.hpp
++++ b/src/cpp/include/openvino/genai/speech_generation/text2speech_pipeline.hpp
+@@ -3,7 +3,11 @@
+ 
+ #pragma once
+ 
++#include <cstddef>
++#include <cstdint>
++#include <functional>
+ #include <optional>
++#include <string>
+ 
+ #include "openvino/genai/generation_config.hpp"
+ #include "openvino/genai/speech_generation/speech_generation_config.hpp"
+@@ -39,6 +43,32 @@ struct Text2SpeechDecodedResults {
+     ov::Tensor ref_codec_ids;
+ };
+ 
++/**
++ * Result of an incremental Qwen3-TTS codec stream.
++ *
++ * Frame tensors are delivered through the callback as owned [N, 16] i64
++ * tensors. This result contains control metadata and any cached voice-clone
++ * artifacts resolved while preparing the stream.
++ */
++struct Text2SpeechCodecStreamResult {
++    // One of: "eos", "max_new_tokens", "cancelled".
++    std::string stop_reason;
++    // Number of generated codec frames (not including reference frames).
++    int64_t generated_frames = 0;
++    // Speaker embedding used for a Qwen3 Base clone.
++    ov::Tensor speaker_embedding;
++    // Reference codec ids used for a Qwen3 Base ICL clone.
++    ov::Tensor ref_codec_ids;
++};
++
++/** Resolved Qwen3 Base reference-audio artifacts for reuse across generations. */
++struct Text2SpeechReferenceArtifacts {
++    ov::Tensor speaker_embedding;
++    ov::Tensor ref_codec_ids;
++};
++
++using Text2SpeechCodecStreamCallback = std::function<bool(const ov::Tensor&)>;
++
+ /**
+  * Text to speech pipelines which provides unified API to all supported models types.
+  */
+@@ -127,6 +157,32 @@ public:
+         return generate(texts, speaker_embedding, ov::AnyMap{std::forward<Properties>(properties)...});
+     }
+ 
++    /**
++     * Incrementally generates Qwen3-TTS codec frames without running the full
++     * speech-tokenizer decoder. The callback receives newly allocated [N, 16]
++     * i64 tensors containing 4 or 8 complete frames and may return false to
++     * cancel generation.
++     *
++     * @param text input text for which to generate speech
++     * @param speaker_embedding optional speaker embedding (Qwen3 Base)
++     * @param generation_config speech generation configuration
++     * @param callback frame callback; returning false cancels generation
++     * @param chunk_frames callback frame count, either 4 or 8
++     * @returns stream control metadata and resolved Qwen3 Base clone artifacts
++     */
++    Text2SpeechCodecStreamResult generate_codec_stream(
++        const std::string& text,
++        const ov::Tensor& speaker_embedding,
++        const SpeechGenerationConfig& generation_config,
++        const Text2SpeechCodecStreamCallback& callback,
++        size_t chunk_frames = 4);
++
++    /**
++     * Extract reusable Qwen3 Base voice-clone artifacts from 24 kHz mono
++     * reference audio without running text or codec generation.
++     */
++    Text2SpeechReferenceArtifacts prepare_reference(const ov::Tensor& ref_audio);
++
+     /// @brief Extract GenerationConfig used to get default values.
+     /// @return Default values used.
+     SpeechGenerationConfig get_generation_config() const;
+diff --git a/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.cpp b/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.cpp
+index e87ea40f..534d74be 100644
+--- a/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.cpp
++++ b/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.cpp
+@@ -14,6 +14,7 @@
+ #include <iostream>
+ #include <limits>
+ #include <map>
++#include <mutex>
+ #include <numeric>
+ #include <random>
+ #include <sstream>
+@@ -50,6 +51,10 @@ constexpr int64_t DECODER_BLEND_FRAMES = 13;      // middle region of DECODER_LE
+ static_assert(DECODER_LEFT_CONTEXT >= DECODER_BLEND_FRAMES,
+               "DECODER_LEFT_CONTEXT must be >= DECODER_BLEND_FRAMES");
+ 
++// Static batch length for NPU embedding lookups (hot lookups are length-1
++// batches padded with codec id 0 and trimmed back to the real length).
++constexpr int64_t EMBED_BATCH_LEN = 192;
++
+ // Component roles used for per-component device routing. Each Qwen3-TTS
+ // submodel is a separate IR, so (mirroring the VLM pipeline) the pipeline can
+ // place each one on a different device while still accepting a single primary
+@@ -265,6 +270,286 @@ std::string shape_to_string(const ov::Shape& shape) {
+     return os.str();
+ }
+ 
++// ============================================================================
++// TTS-local NPU patch helpers (see runtime/qwen3-tts-genai.patch).
++// ============================================================================
++
++// Read a TTS-only control key out of MODEL_PROPERTIES[role] and remove it so
++// the remaining properties can be handed to the Runtime untouched.
++std::optional<std::string> pop_tts_control(ov::AnyMap& properties, const std::string& role, const std::string& key) {
++    auto mp_it = properties.find(ov::genai::utils::PER_MODEL_PROPERTIES);
++    if (mp_it == properties.end()) {
++        return std::nullopt;
++    }
++    ov::AnyMap model_map = mp_it->second.as<ov::AnyMap>();
++    auto role_it = model_map.find(role);
++    if (role_it == model_map.end()) {
++        return std::nullopt;
++    }
++    ov::AnyMap role_map = role_it->second.as<ov::AnyMap>();
++    auto key_it = role_map.find(key);
++    if (key_it == role_map.end()) {
++        return std::nullopt;
++    }
++    std::string value = key_it->second.as<std::string>();
++    role_map.erase(key_it);
++    role_it->second = role_map;
++    mp_it->second = model_map;
++    return value;
++}
++
++int64_t pop_tts_control_int(ov::AnyMap& properties, const std::string& role, const std::string& key, int64_t fallback) {
++    auto value = pop_tts_control(properties, role, key);
++    if (!value.has_value()) {
++        return fallback;
++    }
++    return std::stoll(value.value());
++}
++
++bool npu_device(const std::string& device) {
++    return device.find("NPU") != std::string::npos;
++}
++
++bool gpu_device(const std::string& device) {
++    return device.find("GPU") != std::string::npos;
++}
++
++bool pop_tts_control_bool(ov::AnyMap& properties,
++                          const std::string& role,
++                          const std::string& key,
++                          bool fallback = false) {
++    auto value = pop_tts_control(properties, role, key);
++    if (!value.has_value()) {
++        return fallback;
++    }
++    const auto normalized = to_lower(value.value());
++    if (normalized == "1" || normalized == "true" || normalized == "yes" || normalized == "on") {
++        return true;
++    }
++    if (normalized == "0" || normalized == "false" || normalized == "no" || normalized == "off") {
++        return false;
++    }
++    OPENVINO_THROW("Invalid ", key, " value for TTS role '", role, "': '", value.value(), "'");
++}
++
++// Register an opt-in GPU plugin under a TTS-local device alias. Keeping this
++// behind the environment variable leaves the process Core untouched unless a
++// ZE replay experiment explicitly supplies a plugin DLL.
++void ensure_qwen_tts_ze_gpu_plugin_registered() {
++    const char* env_path = std::getenv("OV_GENAI_QWEN_TTS_ZE_GPU_PLUGIN");
++    if (env_path == nullptr || *env_path == '\0') {
++        return;
++    }
++
++    const std::filesystem::path plugin_path(env_path);
++    static std::once_flag register_once;
++    std::call_once(register_once, [plugin_path]() {
++        const std::string path_text = plugin_path.string();
++        try {
++            OPENVINO_ASSERT(std::filesystem::is_regular_file(plugin_path),
++                            "OV_GENAI_QWEN_TTS_ZE_GPU_PLUGIN points to a missing or non-file path: ",
++                            path_text);
++            ov::genai::utils::singleton_core().register_plugin(plugin_path, "TTS_GPU_ZE");
++        } catch (const std::exception& error) {
++            OPENVINO_THROW("Failed to register OV_GENAI_QWEN_TTS_ZE_GPU_PLUGIN '",
++                           path_text, "' as TTS_GPU_ZE: ", error.what());
++        } catch (...) {
++            OPENVINO_THROW("Failed to register OV_GENAI_QWEN_TTS_ZE_GPU_PLUGIN '",
++                           path_text, "' as TTS_GPU_ZE: unknown error");
++        }
++    });
++}
++
++// Rewrite the code predictor's five grouped-attention SDPA nodes from the
++// 5-dim GQA layout the NPU compiler rejects to an equivalent 4-dim layout:
++//   Q: [B,8,2,T,128]  -> pre-reshape source [B,16,T,128]
++//   K/V: Unsqueeze([B,8,S,128]) -> tile x2 on the head axis, reshape [B,16,S,128]
++//   mask: Unsqueeze([B,1,T,S]) -> the pre-Unsqueeze [B,1,T,S] (broadcasts over heads)
++// Head order is h = 2g + r; scale and causal attributes pass through; the
++// output is reshaped back to [B,8,2,T,128] for the original consumers.
++// Verified equivalent on CPU FP32 (isolated subgraph max_abs_diff 0.0).
++void rewrite_predictor_gqa_for_npu(const std::shared_ptr<ov::Model>& model) {
++    using namespace ov::opset15;
++    std::vector<std::shared_ptr<ov::op::v13::ScaledDotProductAttention>> sdpa_nodes;
++    for (const auto& node : model->get_ordered_ops()) {
++        if (auto sdpa = std::dynamic_pointer_cast<ov::op::v13::ScaledDotProductAttention>(node)) {
++            sdpa_nodes.push_back(sdpa);
++        }
++    }
++    OPENVINO_ASSERT(sdpa_nodes.size() == 5,
++                    "Qwen3-TTS NPU predictor rewrite expects exactly 5 ScaledDotProductAttention nodes, found ",
++                    sdpa_nodes.size());
++
++    for (const auto& sdpa : sdpa_nodes) {
++        const auto name = sdpa->get_friendly_name();
++        OPENVINO_ASSERT(sdpa->get_input_size() >= 4, "SDPA ", name, " must have Q,K,V,mask inputs");
++        auto q_reshape = std::dynamic_pointer_cast<Reshape>(sdpa->input_value(0).get_node_shared_ptr());
++        OPENVINO_ASSERT(q_reshape != nullptr, "SDPA ", name, " Q must come from a Reshape");
++        auto q_src = q_reshape->input_value(0);
++        const auto q_ps = q_src.get_partial_shape();
++        OPENVINO_ASSERT(q_ps.rank().is_static() && q_ps.size() == 4 && q_ps[1].is_static() && q_ps[1].get_length() == 16,
++                        "SDPA ", name, " Q source must be [B,16,T,D], got ", q_ps);
++
++        auto k_unsqueeze = std::dynamic_pointer_cast<Unsqueeze>(sdpa->input_value(1).get_node_shared_ptr());
++        auto v_unsqueeze = std::dynamic_pointer_cast<Unsqueeze>(sdpa->input_value(2).get_node_shared_ptr());
++        OPENVINO_ASSERT(k_unsqueeze != nullptr && v_unsqueeze != nullptr,
++                        "SDPA ", name, " K/V must come from Unsqueeze nodes");
++
++        auto mask_unsqueeze = std::dynamic_pointer_cast<Unsqueeze>(sdpa->input_value(3).get_node_shared_ptr());
++        OPENVINO_ASSERT(mask_unsqueeze != nullptr, "SDPA ", name, " mask must come from an Unsqueeze");
++        auto mask_src = mask_unsqueeze->input_value(0);
++        const auto mask_ps = mask_src.get_partial_shape();
++        OPENVINO_ASSERT(mask_ps.rank().is_static() && mask_ps.size() == 4 &&
++                        mask_ps[1].is_static() && mask_ps[1].get_length() == 1,
++                        "SDPA ", name, " mask source must be rank-4 [B,1,T,S], got ", mask_ps);
++
++        auto repeat_kv = [&](const ov::Output<ov::Node>& kv_src) -> ov::Output<ov::Node> {
++            const auto ps = kv_src.get_partial_shape();
++            OPENVINO_ASSERT(ps.rank().is_static() && ps.size() == 4 && ps[1].is_static() && ps[1].get_length() == 8,
++                            "SDPA ", name, " K/V source must be [B,8,S,D], got ", ps);
++            // Interleave KV heads as h = 2g + r: insert a singleton inner axis,
++            // tile it x2, then fold (8,2) -> 16. A plain Tile on the head axis
++            // would concatenate [g0..g7,g0..g7] instead of interleaving.
++            const std::vector<int64_t> unsq_vals{2};
++            auto kv5 = std::make_shared<Unsqueeze>(kv_src,
++                Constant::create(ov::element::i64, ov::Shape{1}, unsq_vals));
++            const std::vector<int64_t> tile_vals{1, 1, 2, 1, 1};
++            const auto tile_pattern = Constant::create(ov::element::i64, ov::Shape{5}, tile_vals);
++            auto tiled = std::make_shared<Tile>(kv5, tile_pattern);
++            const std::vector<int64_t> kv_out_vals{0, 16, -1, 128};
++            const auto out_pattern = Constant::create(ov::element::i64, ov::Shape{4}, kv_out_vals);
++            return std::make_shared<Reshape>(tiled, out_pattern, true)->output(0);
++        };
++        auto new_k = repeat_kv(k_unsqueeze->input_value(0));
++        auto new_v = repeat_kv(v_unsqueeze->input_value(0));
++
++        ov::OutputVector new_inputs = {q_src, new_k, new_v, mask_src};
++        for (size_t i = 4; i < sdpa->get_input_size(); ++i) {
++            new_inputs.push_back(sdpa->input_value(i));
++        }
++        auto new_sdpa = std::make_shared<ov::op::v13::ScaledDotProductAttention>(new_inputs, sdpa->get_causal());
++        new_sdpa->set_friendly_name(name + "_npu4d");
++        const std::vector<int64_t> sdpa_out_vals{0, 8, 2, -1, 128};
++        const auto out_pattern = Constant::create(ov::element::i64, ov::Shape{5}, sdpa_out_vals);
++        auto out_reshape = std::make_shared<Reshape>(new_sdpa, out_pattern, true);
++        out_reshape->set_friendly_name(name + "_npu4d_out");
++        for (auto& target : sdpa->output(0).get_target_inputs()) {
++            target.replace_source_output(out_reshape->output(0));
++        }
++    }
++    model->validate_nodes_and_infer_types();
++}
++
++// Replace the codec encoder's 16 cdist distance subgraphs
++//   ReduceSum((x + (-book))^2, axis=-1)
++// with the algebraically equivalent, NPU-friendly
++//   max(0, ||x||^2 + ||book||^2 - 2 x.book^T)
++// keeping the downstream sqrt / nearest-code selection / output layout.
++void rewrite_codec_encoder_cdist_for_npu(const std::shared_ptr<ov::Model>& model) {
++    using namespace ov::opset15;
++    std::vector<std::shared_ptr<ReduceSum>> targets;
++    for (const auto& node : model->get_ordered_ops()) {
++        auto rs = std::dynamic_pointer_cast<ReduceSum>(node);
++        if (!rs) {
++            continue;
++        }
++        auto power = std::dynamic_pointer_cast<Power>(rs->input_value(0).get_node_shared_ptr());
++        if (!power) {
++            continue;
++        }
++        auto add = std::dynamic_pointer_cast<Add>(power->input_value(0).get_node_shared_ptr());
++        if (!add) {
++            continue;
++        }
++        auto unsqueeze = std::dynamic_pointer_cast<Unsqueeze>(add->input_value(0).get_node_shared_ptr());
++        auto convert = std::dynamic_pointer_cast<Convert>(add->input_value(1).get_node_shared_ptr());
++        if (!unsqueeze || !convert) {
++            continue;
++        }
++        auto book_const = std::dynamic_pointer_cast<Constant>(convert->input_value(0).get_node_shared_ptr());
++        if (!book_const) {
++            continue;
++        }
++        targets.push_back(rs);
++    }
++    OPENVINO_ASSERT(targets.size() == 16,
++                    "Qwen3-TTS NPU codec encoder rewrite expects 16 cdist subgraphs, found ", targets.size());
++
++    const std::vector<int64_t> axis_vals{-1};
++    const auto axes_last = Constant::create(ov::element::i64, ov::Shape{1}, axis_vals);
++    const std::vector<float> zero_vals{0.0f};
++    const auto zero = Constant::create(ov::element::f32, ov::Shape{}, zero_vals);
++    const std::vector<float> two_vals{2.0f};
++    const auto two = Constant::create(ov::element::f32, ov::Shape{}, two_vals);
++
++    for (const auto& rs : targets) {
++        const auto name = rs->get_friendly_name();
++        auto power = std::dynamic_pointer_cast<Power>(rs->input_value(0).get_node_shared_ptr());
++        auto add = std::dynamic_pointer_cast<Add>(power->input_value(0).get_node_shared_ptr());
++        auto unsqueeze = std::dynamic_pointer_cast<Unsqueeze>(add->input_value(0).get_node_shared_ptr());
++        auto convert = std::dynamic_pointer_cast<Convert>(add->input_value(1).get_node_shared_ptr());
++        auto book_const = std::dynamic_pointer_cast<Constant>(convert->input_value(0).get_node_shared_ptr());
++
++        // x: [1,T,256] (the Unsqueeze inserts the codebook axis).
++        auto x = unsqueeze->input_value(0);
++        const auto x_ps = x.get_partial_shape();
++        OPENVINO_ASSERT(x_ps.rank().is_static() && x_ps.size() == 3,
++                        "cdist ", name, " x must be [1,T,D], got ", x_ps);
++        // book: stored as -book in [1,1,2048,256]; recover [2048,256].
++        const auto book_et = book_const->get_element_type();
++        OPENVINO_ASSERT(book_et == ov::element::f32 || book_et == ov::element::f16,
++                        "cdist ", name, " codebook constant must be f32/f16, got ", book_et);
++        const auto book_shape = book_const->get_shape();
++        OPENVINO_ASSERT(book_shape.size() == 4 && book_shape[0] == 1 && book_shape[1] == 1,
++                        "cdist ", name, " codebook must be [1,1,K,D], got ", shape_to_string(book_shape));
++        const size_t K = book_shape[2];
++        const size_t D = book_shape[3];
++        ov::Tensor book_tensor(ov::element::f32, ov::Shape{K, D});
++        float* book_ptr = book_tensor.data<float>();
++        if (book_et == ov::element::f32) {
++            const float* neg_ptr = book_const->get_data_ptr<float>();
++            for (size_t i = 0; i < K * D; ++i) {
++                book_ptr[i] = -neg_ptr[i];
++            }
++        } else {
++            const ov::float16* neg_ptr = book_const->get_data_ptr<ov::float16>();
++            for (size_t i = 0; i < K * D; ++i) {
++                book_ptr[i] = -static_cast<float>(neg_ptr[i]);
++            }
++        }
++        auto book = std::make_shared<Constant>(ov::element::f32, ov::Shape{K, D}, book_ptr);
++        // ||book||^2: [1,K]
++        auto book_sq = std::make_shared<Power>(book, two);
++        auto book_norm = std::make_shared<ReduceSum>(book_sq, axes_last, true);
++        const std::vector<int64_t> book_norm_shape{1, static_cast<int64_t>(K)};
++        auto book_norm_2d = std::make_shared<Reshape>(book_norm,
++            Constant::create(ov::element::i64, ov::Shape{2}, book_norm_shape), false);
++        // x.book^T: [1,T,K]
++        const std::vector<int64_t> transpose_order{1, 0};
++        auto book_t = std::make_shared<Transpose>(book, Constant::create(ov::element::i64, ov::Shape{2}, transpose_order));
++        auto dot = std::make_shared<MatMul>(x, book_t);
++        auto two_dot = std::make_shared<Multiply>(two, dot);
++        // ||x||^2: [1,T,1]
++        auto x_sq = std::make_shared<Power>(x, two);
++        auto x_norm = std::make_shared<ReduceSum>(x_sq, axes_last, true);
++        auto sum_norm = std::make_shared<Add>(x_norm, book_norm_2d);
++        auto dist_sq = std::make_shared<Subtract>(sum_norm, two_dot);
++        auto dist_sq_clamped = std::make_shared<Maximum>(dist_sq, zero);
++        dist_sq_clamped->set_friendly_name(name + "_npu_cdist");
++        for (auto& target : rs->output(0).get_target_inputs()) {
++            target.replace_source_output(dist_sq_clamped->output(0));
++        }
++    }
++    model->validate_nodes_and_infer_types();
++}
++
++// Static-reshape a token embedding IR for NPU: one hot [1,1] variant is not
++// possible on a single compiled model, so the batch variant [1,batch_len] is
++// used for every lookup (hot lookups are length-1 batches padded with id 0).
++void reshape_embedding_to_static_batch(const std::shared_ptr<ov::Model>& model, int64_t batch_len) {
++    model->reshape({{"input_ids", ov::PartialShape{1, batch_len}}});
++}
++
+ }  // namespace
+ 
+ namespace ov {
+@@ -277,15 +562,57 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+     : m_models_path(models_path),
+       m_device(device),
+       m_tokenizer(tokenizer) {
++    ensure_qwen_tts_ze_gpu_plugin_registered();
+     init_config(models_path);
+ 
+     // Resolve all component properties through the established layered mechanism:
+     // globals + DEVICE_PROPERTIES[device] + MODEL_PROPERTIES[role].
+     ov::AnyMap base_properties = properties;
+ 
++    // TTS-local per-role device override: MODEL_PROPERTIES[role]["TTS_DEVICE"]
++    // is consumed here and stripped before any property reaches the Runtime.
++    std::map<std::string, std::string> role_device_override;
++    for (const char* role : {roles::TALKER, roles::TALKER_EMBEDDING, roles::TALKER_TEXT_EMBEDDING,
++                             roles::CODE_PREDICTOR, roles::CODE_PREDICTOR_EMBEDDING,
++                             roles::SPEECH_TOKENIZER_DECODER, roles::SPEECH_TOKENIZER_ENCODER,
++                             roles::SPEAKER_ENCODER, roles::MEL_PREPROCESS}) {
++        auto override_device = pop_tts_control(base_properties, role, "TTS_DEVICE");
++        if (override_device.has_value()) {
++            role_device_override[role] = override_device.value();
++        }
++        if (std::getenv("OV_GENAI_QWEN_TTS_DEBUG_DEVICES")) {
++            std::cerr << "[TTS_DEV] role=" << role << " override=" << (override_device.has_value() ? override_device.value() : std::string("(none)")) << std::endl;
++        }
++    }
++
++    // Static predictor is opt-in on GPU; NPU keeps its existing static path.
++    // The GQA rewrite is independent and remains unconditional on NPU.
++    const bool static_predictor_requested =
++        pop_tts_control_bool(base_properties, roles::CODE_PREDICTOR, "TTS_STATIC_PREDICTOR");
++    const bool predictor_gqa_4d_requested =
++        pop_tts_control_bool(base_properties, roles::CODE_PREDICTOR, "TTS_PREDICTOR_GQA_4D");
++
++    // Decoder window control (TTS-only key; consumed, never forwarded).
++    m_decoder_chunk_size = pop_tts_control_int(base_properties, roles::SPEECH_TOKENIZER_DECODER,
++                                               "TTS_DECODER_CHUNK", DECODER_CHUNK_SIZE);
++    OPENVINO_ASSERT(m_decoder_chunk_size > 0 &&
++                    m_decoder_chunk_size + DECODER_LEFT_CONTEXT <= 4096,
++                    "TTS_DECODER_CHUNK must be in (0, 4096-", DECODER_LEFT_CONTEXT, "]");
++    const int64_t decoder_window_len = m_decoder_chunk_size + DECODER_LEFT_CONTEXT;
++
++    auto target_for = [&](const std::string& role) {
++        auto override_it = role_device_override.find(role);
++        if (override_it != role_device_override.end()) {
++            // Explicit TTS_DEVICE override wins over the default role policy.
++            const std::string& explicit_device = override_it->second;
++            return std::make_pair(explicit_device,
++                ov::genai::utils::get_model_properties(base_properties, role, explicit_device));
++        }
++        return resolve_component_target(device, base_properties, role);
++    };
++
+     auto compile_for = [&](const auto& model_source, const std::string& role) {
+-        auto [target_device, target_properties] =
+-            resolve_component_target(device, base_properties, role);
++        auto [target_device, target_properties] = target_for(role);
+         m_perf_device[role] = target_device;
+         return compile_request(model_source, role, target_device, target_properties);
+     };
+@@ -305,15 +632,18 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+     // NPUW LLM compile path (stateful decoder -> static); every other device
+     // keeps the generic path.
+     {
+-        auto [talker_device, talker_properties] =
+-            resolve_component_target(device, base_properties, roles::TALKER);
+-        if (talker_device.find("NPU") != std::string::npos) {
++        auto [talker_device, talker_properties] = target_for(roles::TALKER);
++        if (npu_device(talker_device)) {
+             // Apply TTS-specific static-shape sizing unless the caller already set it.
+-            constexpr int64_t DEFAULT_MAX_PROMPT_LEN = 1024;
+-            constexpr int64_t DEFAULT_MIN_RESPONSE_LEN = 128;
++            constexpr int64_t DEFAULT_MAX_PROMPT_LEN = 192;
++            constexpr int64_t DEFAULT_MIN_RESPONSE_LEN = 256;
+             ov::AnyMap npu_talker_properties = talker_properties;
+             npu_talker_properties.emplace("MAX_PROMPT_LEN", DEFAULT_MAX_PROMPT_LEN);
+             npu_talker_properties.emplace("MIN_RESPONSE_LEN", DEFAULT_MIN_RESPONSE_LEN);
++            // Keep every NPUW stage on the NPU; no silent CPU fallback.
++            npu_talker_properties.emplace("NPUW_LLM_SHARED_HEAD", std::string("YES"));
++            npu_talker_properties.emplace("NPUW_DEVICES", std::string("NPU"));
++            npu_talker_properties.emplace("NPUW_FALLBACK_EXEC", std::string("NO"));
+ 
+             const auto talker_path = models_path / TALKER_NAME;
+             auto talker_model = ov::genai::utils::singleton_core().read_model(talker_path);
+@@ -324,37 +654,92 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+                 ov::genai::utils::compile_decoder_for_npu(talker_model, npu_talker_properties, kv_pos);
+             ov::genai::utils::print_compiled_model_properties(compiled, roles::TALKER);
+             m_talker = compiled.create_infer_request();
++            m_talker_npu = true;
++            m_talker_max_prompt_len = kv_desc.max_prompt_len;
++            m_talker_min_response_len = kv_desc.min_response_len;
++            const auto talker_exec_devices = compiled.get_property(ov::execution_devices);
++            for (const auto& exec_device : talker_exec_devices) {
++                OPENVINO_ASSERT(npu_device(exec_device),
++                                "Qwen3-TTS talker NPUW stage landed on '", exec_device,
++                                "'; CPU fallback is disabled for the NPU profile");
++            }
++            m_perf_device[roles::TALKER] = talker_exec_devices.empty() ? talker_device : talker_exec_devices.front();
+         } else {
+             const auto talker_path = models_path / TALKER_NAME;
+             m_talker = compile_request(talker_path, roles::TALKER, talker_device, talker_properties);
++            m_perf_device[roles::TALKER] = talker_device;
+         }
+ 
+         m_perf_device[TALKER_PREFILL_PERF_NAME] = talker_device;
+         m_perf_device[TALKER_GENERATE_PERF_NAME] = talker_device;
+     }
+ 
+-    m_talker_embedding = compile_for(models_path / TALKER_EMBEDDINGS_NAME, roles::TALKER_EMBEDDING);
+-    m_talker_text_embedding = compile_for(models_path / TEXT_EMBEDDINGS_NAME, roles::TALKER_TEXT_EMBEDDING);
+     {
+-        auto [predictor_device, predictor_properties] =
+-            resolve_component_target(device, base_properties, roles::CODE_PREDICTOR);
++        auto [emb_device, emb_properties] = target_for(roles::TALKER_EMBEDDING);
++        if (std::getenv("OV_GENAI_QWEN_TTS_DEBUG_DEVICES")) {
++            std::cerr << "[TTS_DEV] talker_embeddings resolved device=" << emb_device << " npu=" << npu_device(emb_device) << std::endl;
++        }
++        if (npu_device(emb_device)) {
++            auto emb_model = ov::genai::utils::singleton_core().read_model(models_path / TALKER_EMBEDDINGS_NAME);
++            reshape_embedding_to_static_batch(emb_model, EMBED_BATCH_LEN);
++            m_talker_embedding = compile_request(emb_model, roles::TALKER_EMBEDDING, emb_device, emb_properties);
++            m_talker_embeddings_static = true;
++            m_talker_emb_batch_ids = ov::Tensor(ov::element::i64, ov::Shape{1, static_cast<size_t>(EMBED_BATCH_LEN)});
++            m_talker_embedding.set_tensor("input_ids", m_talker_emb_batch_ids);
++        } else {
++            m_talker_embedding = compile_request(models_path / TALKER_EMBEDDINGS_NAME, roles::TALKER_EMBEDDING,
++                                                 emb_device, emb_properties);
++        }
++        m_perf_device[roles::TALKER_EMBEDDING] = emb_device;
++    }
++    {
++        auto [emb_device, emb_properties] = target_for(roles::TALKER_TEXT_EMBEDDING);
++        if (npu_device(emb_device)) {
++            auto emb_model = ov::genai::utils::singleton_core().read_model(models_path / TEXT_EMBEDDINGS_NAME);
++            reshape_embedding_to_static_batch(emb_model, EMBED_BATCH_LEN);
++            m_talker_text_embedding = compile_request(emb_model, roles::TALKER_TEXT_EMBEDDING, emb_device, emb_properties);
++            m_text_embeddings_static = true;
++            m_text_emb_batch_ids = ov::Tensor(ov::element::i64, ov::Shape{1, static_cast<size_t>(EMBED_BATCH_LEN)});
++            m_talker_text_embedding.set_tensor("input_ids", m_text_emb_batch_ids);
++        } else {
++            m_talker_text_embedding = compile_request(models_path / TEXT_EMBEDDINGS_NAME, roles::TALKER_TEXT_EMBEDDING,
++                                                      emb_device, emb_properties);
++        }
++        m_perf_device[roles::TALKER_TEXT_EMBEDDING] = emb_device;
++    }
++    {
++        auto [predictor_device, predictor_properties] = target_for(roles::CODE_PREDICTOR);
+ 
+         // For GPU, we need to set ACTIVATIONS_SCALE_FACTOR to 8.0 to avoid nan issues.
+-        if (predictor_device.find("GPU") != std::string::npos &&
++        if (!npu_device(predictor_device) && predictor_device.find("GPU") != std::string::npos &&
+             predictor_properties.find("ACTIVATIONS_SCALE_FACTOR") == predictor_properties.end()) {
+             predictor_properties["ACTIVATIONS_SCALE_FACTOR"] = 8.0f;
+         }
+ 
+         const auto predictor_path = models_path / CODE_PREDICTOR_NAME;
+         auto predictor_model = ov::genai::utils::singleton_core().read_model(predictor_path);
+-        const bool predictor_on_npu = predictor_device.find("NPU") != std::string::npos;
+-        if (predictor_on_npu) {
++        const bool predictor_on_npu = npu_device(predictor_device);
++        const bool predictor_on_gpu = gpu_device(predictor_device);
++        OPENVINO_ASSERT(!static_predictor_requested || predictor_on_npu || predictor_on_gpu,
++                        "TTS_STATIC_PREDICTOR=YES is supported only for GPU or NPU code predictor, got '",
++                        predictor_device, "'");
++        const bool use_static_predictor = predictor_on_npu || (predictor_on_gpu && static_predictor_requested);
++        if (use_static_predictor) {
+             // NPU path for code predictor: expose step as [1], convert to stateless,
+             // then freeze to static so explicit KV tensors can be host-managed.
+             expose_scalar_input_as_vector1(predictor_model, "step");
+             ov::pass::StatefulToStateless().run_on_model(predictor_model);
+             predictor_model->validate_nodes_and_infer_types();
++            // Rewrite after state removal so the SDPA mask/K/V producers are the
++            // final explicit tensors (ReadValue nodes are gone by now). GPU keeps
++            // the exported GQA layout unless TTS_PREDICTOR_GQA_4D is explicitly set.
++            if (predictor_on_npu || predictor_gqa_4d_requested) {
++                rewrite_predictor_gqa_for_npu(predictor_model);
++            }
+             reshape_predictor_to_static(predictor_model);
++            if (std::getenv("OV_GENAI_QWEN_TTS_DUMP_PREDICTOR")) {
++                ov::save_model(predictor_model, std::string(std::getenv("OV_GENAI_QWEN_TTS_DUMP_PREDICTOR")));
++            }
+             m_predictor_static = true;
+             init_static_predictor_meta(predictor_model);
+ 
+@@ -363,7 +748,8 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+                                                       predictor_device,
+                                                       predictor_properties);
+ 
+-            // Cache KV tensors infer request.
++            // Cache every fixed input once. Replays retain these exact addresses;
++            // reset_predictor_state() and infer_predictor() only update contents.
+             for (size_t i = 0; i < m_pred_num_layers; ++i) {
+                 m_pred_past_k.emplace_back(m_talker_code_predictor.get_tensor("past_key_values." + std::to_string(i) + ".key"));
+                 m_pred_past_v.emplace_back(m_talker_code_predictor.get_tensor("past_key_values." + std::to_string(i) + ".value"));
+@@ -372,8 +758,17 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+                 OPENVINO_ASSERT(m_pred_past_v.back().get_element_type() == ov::element::f32,
+                                 "Static code predictor past_key_values.", i, ".value must be f32");
+             }
++            m_pred_inputs = m_talker_code_predictor.get_tensor("inputs_embeds");
+             m_pred_attn = m_talker_code_predictor.get_tensor("attention_mask");
+             m_pred_pos = m_talker_code_predictor.get_tensor("position_ids");
++            m_pred_step = m_talker_code_predictor.get_tensor("step");
++            OPENVINO_ASSERT(m_pred_inputs.get_shape().size() == 3 && m_pred_inputs.get_shape()[0] == 1 &&
++                            m_pred_inputs.get_shape()[1] == 1 &&
++                            m_pred_inputs.get_shape()[2] == m_talker_hidden_size,
++                            "Unexpected static code predictor inputs_embeds shape: ",
++                            m_pred_inputs.get_shape());
++            OPENVINO_ASSERT(m_pred_attn.get_shape().size() == 4 && m_pred_pos.get_shape().size() == 2,
++                            "Unexpected static code predictor mask/position shapes");
+         } else {
+             m_talker_code_predictor = compile_request(predictor_model,
+                                                       roles::CODE_PREDICTOR,
+@@ -391,25 +786,47 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+             }
+         }
+         if (m_predictor_has_beam_idx) {
+-            ov::Tensor beam_idx(ov::element::i32, ov::Shape{1});
+-            beam_idx.data<int32_t>()[0] = 0;
+-            m_talker_code_predictor.set_tensor("beam_idx", beam_idx);
+-        }
+-    }
+-    m_talker_code_predictor_embedding = compile_for(models_path / CODE_PREDICTOR_EMBEDDINGS_NAME,
+-                                                    roles::CODE_PREDICTOR_EMBEDDING);
+-
+-    // Bind fixed-shape input tensors for the code-predictor embedding once. Unlike
+-    // the code predictor (reshaped to static), this embedding model may be dynamic,
+-    // so a get_tensor() default can have zero-sized dims and set_shape() on it does
+-    // not reliably re-bind the new shape into the request. We instead own buffers
+-    // with the exact shapes the original per-call path used (input_ids=[1,1],
+-    // step=scalar) and set_tensor them a single time here. Subsequent
+-    // inferences only rewrite the data in place -- no per-call set_tensor.
+-    m_pred_emb_ids = ov::Tensor(ov::element::i64, ov::Shape{1, 1});
+-    m_pred_emb_step = ov::Tensor(ov::element::i64, ov::Shape{});
+-    m_talker_code_predictor_embedding.set_tensor("input_ids", m_pred_emb_ids);
+-    m_talker_code_predictor_embedding.set_tensor("step", m_pred_emb_step);
++            if (m_predictor_static) {
++                m_pred_beam_idx = m_talker_code_predictor.get_tensor("beam_idx");
++                m_pred_beam_idx.data<int32_t>()[0] = 0;
++            } else {
++                ov::Tensor beam_idx(ov::element::i32, ov::Shape{1});
++                beam_idx.data<int32_t>()[0] = 0;
++                m_talker_code_predictor.set_tensor("beam_idx", beam_idx);
++            }
++        }
++    }
++    {
++        auto [emb_device, emb_properties] = target_for(roles::CODE_PREDICTOR_EMBEDDING);
++        if (npu_device(emb_device)) {
++            auto emb_model = ov::genai::utils::singleton_core().read_model(models_path / CODE_PREDICTOR_EMBEDDINGS_NAME);
++            expose_scalar_input_as_vector1(emb_model, "step");
++            emb_model->reshape({{"input_ids", ov::PartialShape{1, EMBED_BATCH_LEN}},
++                                {"step", ov::PartialShape{1}}});
++            m_talker_code_predictor_embedding = compile_request(emb_model, roles::CODE_PREDICTOR_EMBEDDING,
++                                                                emb_device, emb_properties);
++            m_pred_embeddings_static = true;
++            m_pred_emb_batch_ids = ov::Tensor(ov::element::i64, ov::Shape{1, static_cast<size_t>(EMBED_BATCH_LEN)});
++            m_pred_emb_batch_step = ov::Tensor(ov::element::i64, ov::Shape{1});
++            m_talker_code_predictor_embedding.set_tensor("input_ids", m_pred_emb_batch_ids);
++            m_talker_code_predictor_embedding.set_tensor("step", m_pred_emb_batch_step);
++        } else {
++            m_talker_code_predictor_embedding = compile_request(models_path / CODE_PREDICTOR_EMBEDDINGS_NAME,
++                                                                roles::CODE_PREDICTOR_EMBEDDING, emb_device, emb_properties);
++            // Bind fixed-shape input tensors for the code-predictor embedding once.
++            // This embedding model may be dynamic, so a get_tensor() default can have
++            // zero-sized dims and set_shape() on it does not reliably re-bind the new
++            // shape into the request. We instead own buffers with the exact shapes the
++            // original per-call path used (input_ids=[1,1], step=scalar) and set_tensor
++            // them a single time here. Subsequent inferences only rewrite the data in
++            // place -- no per-call set_tensor.
++            m_pred_emb_ids = ov::Tensor(ov::element::i64, ov::Shape{1, 1});
++            m_pred_emb_step = ov::Tensor(ov::element::i64, ov::Shape{});
++            m_talker_code_predictor_embedding.set_tensor("input_ids", m_pred_emb_ids);
++            m_talker_code_predictor_embedding.set_tensor("step", m_pred_emb_step);
++        }
++        m_perf_device[roles::CODE_PREDICTOR_EMBEDDING] = emb_device;
++    }
+     {
+         // On NPU (static shapes required) and GPU the decoder is reshaped to a fixed
+         // [1, num_quantizers, DECODER_WINDOW_LEN] window and decode_speech_tokenizer drives it
+@@ -417,22 +834,25 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+         // primitives for every new code length (seconds per utterance), whereas the fixed window
+         // is compiled once. CPU keeps the model dynamic and decode_speech_tokenizer feeds it the
+         // whole code sequence in a single call, exactly like optimum-intel/native HF.
+-        auto [decoder_device, decoder_properties] =
+-            resolve_component_target(device, base_properties, roles::SPEECH_TOKENIZER_DECODER);
++        auto [decoder_device, decoder_properties] = target_for(roles::SPEECH_TOKENIZER_DECODER);
+         const auto decoder_path = models_path / CODEC_DECODER_NAME;
+-        const bool use_static_decoder = decoder_device.find("NPU") != std::string::npos ||
+-                                        decoder_device.find("GPU") != std::string::npos;
++        const bool use_static_decoder = npu_device(decoder_device) || decoder_device.find("GPU") != std::string::npos;
+         if (use_static_decoder) {
+             auto decoder_model = ov::genai::utils::singleton_core().read_model(decoder_path);
+             const ov::PartialShape static_codes{1,
+                                                 static_cast<int64_t>(m_decoder_num_quantizers),
+-                                                static_cast<int64_t>(DECODER_WINDOW_LEN)};
++                                                decoder_window_len};
+ 
+             decoder_model->reshape({{"audio_codes", static_codes}});
+             m_speech_tokenizer_decoder = compile_request(decoder_model,
+                                                          roles::SPEECH_TOKENIZER_DECODER,
+                                                          decoder_device,
+                                                          decoder_properties);
++            m_decoder_static_input = ov::Tensor(ov::element::i64,
++                                                ov::Shape{1,
++                                                          static_cast<size_t>(m_decoder_num_quantizers),
++                                                          static_cast<size_t>(decoder_window_len)});
++            m_speech_tokenizer_decoder.set_tensor("audio_codes", m_decoder_static_input);
+             m_decoder_static = true;
+         } else {
+             m_speech_tokenizer_decoder = compile_request(decoder_path,
+@@ -445,7 +865,17 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+ 
+     const auto speaker_encoder_path = models_path / SPEAKER_ENCODER_NAME;
+     if (std::filesystem::exists(speaker_encoder_path)) {
+-        m_speaker_encoder = compile_for(speaker_encoder_path, roles::SPEAKER_ENCODER);
++        auto [spk_device, spk_properties] = target_for(roles::SPEAKER_ENCODER);
++        if (npu_device(spk_device)) {
++            // Static mel window for the validated default reference (487 frames).
++            auto spk_model = ov::genai::utils::singleton_core().read_model(speaker_encoder_path);
++            spk_model->reshape({{"mel_features", ov::PartialShape{1, 487, static_cast<int64_t>(m_speaker_encoder_mel_dim)}}});
++            m_speaker_encoder = compile_request(spk_model, roles::SPEAKER_ENCODER, spk_device, spk_properties);
++            m_speaker_encoder_static = true;
++        } else {
++            m_speaker_encoder = compile_request(speaker_encoder_path, roles::SPEAKER_ENCODER, spk_device, spk_properties);
++        }
++        m_perf_device[roles::SPEAKER_ENCODER] = spk_device;
+         m_has_speaker_encoder = true;
+ 
+         auto mel_model = build_qwen3_mel_preprocess_model(m_speaker_encoder_mel_dim);
+@@ -455,8 +885,20 @@ Qwen3TTSImpl::Qwen3TTSImpl(const std::filesystem::path& models_path,
+ 
+     const auto speech_tokenizer_encoder_path = models_path / CODEC_ENCODER_NAME;
+     if (std::filesystem::exists(speech_tokenizer_encoder_path)) {
+-        m_speech_tokenizer_encoder = compile_for(speech_tokenizer_encoder_path,
+-                                                 roles::SPEECH_TOKENIZER_ENCODER);
++        auto [enc_device, enc_properties] = target_for(roles::SPEECH_TOKENIZER_ENCODER);
++        if (npu_device(enc_device)) {
++            auto enc_model = ov::genai::utils::singleton_core().read_model(speech_tokenizer_encoder_path);
++            rewrite_codec_encoder_cdist_for_npu(enc_model);
++            // Static waveform window for the validated default reference (124672 samples).
++            enc_model->reshape({{"input_values", ov::PartialShape{1, 1, 124672}}});
++            m_speech_tokenizer_encoder = compile_request(enc_model, roles::SPEECH_TOKENIZER_ENCODER,
++                                                         enc_device, enc_properties);
++            m_codec_encoder_static = true;
++        } else {
++            m_speech_tokenizer_encoder = compile_request(speech_tokenizer_encoder_path,
++                                                         roles::SPEECH_TOKENIZER_ENCODER, enc_device, enc_properties);
++        }
++        m_perf_device[roles::SPEECH_TOKENIZER_ENCODER] = enc_device;
+         m_has_speech_tokenizer_encoder = true;
+     }
+ }
+@@ -652,6 +1094,12 @@ ov::Tensor Qwen3TTSImpl::extract_qwen3_speaker_embedding_from_audio(const ov::Te
+                     shape_to_string(mels.get_shape()));
+ 
+     auto req = m_speaker_encoder;
++    if (m_speaker_encoder_static) {
++        OPENVINO_ASSERT(mels.get_shape()[1] == 487,
++                        "NPU static speaker encoder supports the validated default reference only "
++                        "(487 mel frames); got ", mels.get_shape()[1],
++                        ". Use --npu-profile hybrid or --device GPU for other reference audio.");
++    }
+     req.set_input_tensor(0, mels);
+      run_and_time([&]{ req.infer(); }, roles::SPEAKER_ENCODER, m_perf_ms, m_perf_calls);
+ 
+@@ -675,6 +1123,12 @@ ov::Tensor Qwen3TTSImpl::extract_qwen3_ref_code_from_audio(const ov::Tensor& ref
+ 
+     const std::vector<float> waveform = normalize_ref_audio_waveform(ref_audio);
+ 
++    if (m_codec_encoder_static) {
++        OPENVINO_ASSERT(waveform.size() == 124672,
++                        "NPU static codec encoder supports the validated default reference only "
++                        "(124672 samples at 24 kHz); got ", waveform.size(),
++                        ". Use --npu-profile hybrid or --device GPU for other reference audio.");
++    }
+     ov::Tensor audio_input(ov::element::f32, ov::Shape{1, 1, waveform.size()});
+     std::copy(waveform.begin(), waveform.end(), audio_input.data<float>());
+ 
+@@ -714,14 +1168,19 @@ ov::Tensor Qwen3TTSImpl::infer_embedding(ov::InferRequest& request, int64_t toke
+ }
+ 
+ ov::Tensor Qwen3TTSImpl::infer_embedding_seq(ov::InferRequest& request, const std::vector<int64_t>& token_ids) {
++    const bool is_talker = (&request == &m_talker_embedding);
++    const bool is_text = (&request == &m_talker_text_embedding);
++    if ((is_talker && m_talker_embeddings_static) || (is_text && m_text_embeddings_static)) {
++        return infer_embedding_static_batch(request, token_ids);
++    }
+     ov::Tensor ids(ov::element::i64, ov::Shape{1, token_ids.size()});
+     std::copy(token_ids.begin(), token_ids.end(), ids.data<int64_t>());
+     request.set_input_tensor(ids);
+ 
+     const char* perf_stage = "talker_embedding_unknown";
+-    if (&request == &m_talker_embedding) {
++    if (is_talker) {
+         perf_stage = roles::TALKER_EMBEDDING;
+-    } else if (&request == &m_talker_text_embedding) {
++    } else if (is_text) {
+         perf_stage = roles::TALKER_TEXT_EMBEDDING;
+     }
+     run_and_time([&] { request.infer(); }, perf_stage, m_perf_ms, m_perf_calls);
+@@ -733,6 +1192,37 @@ ov::Tensor Qwen3TTSImpl::infer_embedding_seq(ov::InferRequest& request, const st
+     return out;
+ }
+ 
++// NPU static batch embedding lookup: process in chunks of EMBED_BATCH_LEN,
++// padding each chunk with codec id 0, then concatenate the trimmed results.
++// Supports arbitrary sequence lengths (long text / reference codes).
++ov::Tensor Qwen3TTSImpl::infer_embedding_static_batch(ov::InferRequest& request, const std::vector<int64_t>& token_ids) {
++    OPENVINO_ASSERT(!token_ids.empty(), "Static NPU embedding lookup requires at least one token");
++    ov::Tensor& ids = (&request == &m_talker_embedding) ? m_talker_emb_batch_ids : m_text_emb_batch_ids;
++    int64_t* id_ptr = ids.data<int64_t>();
++    const char* perf_stage = (&request == &m_talker_embedding) ? roles::TALKER_EMBEDDING : roles::TALKER_TEXT_EMBEDDING;
++
++    const size_t total = token_ids.size();
++    const size_t batch = static_cast<size_t>(EMBED_BATCH_LEN);
++    size_t hidden = 0;
++    std::vector<float> accum;
++    accum.reserve(total * m_talker_hidden_size);
++    for (size_t offset = 0; offset < total; offset += batch) {
++        const size_t chunk = std::min(batch, total - offset);
++        std::copy(token_ids.begin() + offset, token_ids.begin() + offset + chunk, id_ptr);
++        std::fill(id_ptr + chunk, id_ptr + batch, int64_t{0});
++        run_and_time([&] { request.infer(); }, perf_stage, m_perf_ms, m_perf_calls);
++        const auto out_full = request.get_output_tensor(0);
++        OPENVINO_ASSERT(out_full.get_shape().size() == 3 && out_full.get_shape()[1] == batch,
++                        "Static NPU embedding output must be [1, ", batch, ", H]");
++        hidden = out_full.get_shape()[2];
++        const float* src = out_full.data<const float>();
++        accum.insert(accum.end(), src, src + chunk * hidden);
++    }
++    ov::Tensor out(ov::element::f32, ov::Shape{1, total, hidden});
++    std::copy(accum.begin(), accum.end(), out.data<float>());
++    return out;
++}
++
+ ov::Tensor Qwen3TTSImpl::infer_talker(const ov::Tensor& inputs_embeds,
+                                       const ov::Tensor& attention_mask,
+                                       const ov::Tensor& position_ids,
+@@ -754,6 +1244,13 @@ ov::Tensor Qwen3TTSImpl::infer_talker(const ov::Tensor& inputs_embeds,
+         if (shape.size() >= 2) {
+             m_talker_prefill_tokens += static_cast<int64_t>(shape[1]);
+         }
++        if (m_talker_npu) {
++            // Capacity check against the ACTUAL assembled prefill length.
++            OPENVINO_ASSERT(shape.size() == 3 && shape[1] <= m_talker_max_prompt_len,
++                            "Qwen3-TTS NPU prefill length ", shape[1],
++                            " exceeds MAX_PROMPT_LEN ", m_talker_max_prompt_len,
++                            "; shorten the text/reference or raise MAX_PROMPT_LEN");
++        }
+         run_and_time([&]{ m_talker.infer(); }, TALKER_PREFILL_PERF_NAME, m_perf_ms, m_perf_calls);
+     } else {
+         run_and_time([&]{ m_talker.infer(); }, TALKER_GENERATE_PERF_NAME, m_perf_ms, m_perf_calls);
+@@ -947,7 +1444,17 @@ ov::Tensor Qwen3TTSImpl::infer_predictor(const ov::Tensor& inputs_embeds, bool r
+                     "Static code predictor exceeded its KV window (position ",
+                     p, " >= kv_len ", m_pred_kv_len, ")");
+ 
+-    m_talker_code_predictor.set_tensor("inputs_embeds", inputs_embeds);
++    const auto inputs_shape = inputs_embeds.get_shape();
++    OPENVINO_ASSERT(inputs_shape.size() == 3 && inputs_shape[0] == 1 && inputs_shape[1] == 1 &&
++                    inputs_shape[2] == m_talker_hidden_size,
++                    "Static code predictor expects inputs_embeds shape [1,1,", m_talker_hidden_size,
++                    "], got ", inputs_shape);
++    OPENVINO_ASSERT(inputs_embeds.get_element_type() == ov::element::f32 &&
++                    m_pred_inputs.get_element_type() == ov::element::f32,
++                    "Static code predictor inputs_embeds must be f32");
++    if (inputs_embeds.data() != m_pred_inputs.data()) {
++        std::memcpy(m_pred_inputs.data(), inputs_embeds.data(), m_pred_inputs.get_byte_size());
++    }
+ 
+     // Update attention_mask data in-place (tensor already set on infer request).
+     // Valid kv slots are the p real past tokens (slots 0..p-1) plus the current
+@@ -969,14 +1476,13 @@ ov::Tensor Qwen3TTSImpl::infer_predictor(const ov::Tensor& inputs_embeds, bool r
+     // Update position_ids data in-place (tensor already set on infer request).
+     m_pred_pos.data<int64_t>()[0] = static_cast<int64_t>(p);
+ 
+-    auto step_tensor = m_talker_code_predictor.get_tensor("step");
++    auto& step_tensor = m_pred_step;
+     const auto& step_shape = step_tensor.get_shape();
+     OPENVINO_ASSERT(step_shape.empty() || (step_shape.size() == 1 && step_shape[0] == 1),
+                     "Unsupported static code predictor step shape: ", step_shape);
+     step_tensor.data<int64_t>()[0] = step;
+     if (m_predictor_has_beam_idx) {
+-        auto beam_idx = m_talker_code_predictor.get_tensor("beam_idx");
+-        beam_idx.data<int32_t>()[0] = 0;
++        m_pred_beam_idx.data<int32_t>()[0] = 0;
+     }
+ 
+     // Past KV tensors already set on infer request; no need to call set_tensor.
+@@ -1027,6 +1533,9 @@ ov::Tensor Qwen3TTSImpl::infer_predictor(const ov::Tensor& inputs_embeds, bool r
+ }
+ 
+ ov::Tensor Qwen3TTSImpl::infer_predictor_embedding(int64_t token_id, int64_t generation_step) {
++    if (m_pred_embeddings_static) {
++        return infer_predictor_embedding_static_hot(token_id, generation_step);
++    }
+     // Update pre-allocated id tensors in-place (tensors already set on infer request).
+     m_pred_emb_ids.data<int64_t>()[0] = token_id;
+     m_pred_emb_step.data<int64_t>()[0] = generation_step;
+@@ -1042,6 +1551,9 @@ ov::Tensor Qwen3TTSImpl::infer_predictor_embedding_seq(const std::vector<int64_t
+     if (token_ids.empty()) {
+         return ov::Tensor(ov::element::f32, ov::Shape{1, 0, m_talker_hidden_size});
+     }
++    if (m_pred_embeddings_static) {
++        return infer_predictor_embedding_static_batch(token_ids, generation_step);
++    }
+ 
+     ov::Tensor out(ov::element::f32, ov::Shape{1, token_ids.size(), m_talker_hidden_size});
+     for (size_t i = 0; i < token_ids.size(); ++i) {
+@@ -1058,6 +1570,49 @@ ov::Tensor Qwen3TTSImpl::infer_predictor_embedding_seq(const std::vector<int64_t
+     return out;
+ }
+ 
++// NPU static hot lookup: one batch slot, padded with codec id 0.
++ov::Tensor Qwen3TTSImpl::infer_predictor_embedding_static_hot(int64_t token_id, int64_t generation_step) {
++    int64_t* id_ptr = m_pred_emb_batch_ids.data<int64_t>();
++    id_ptr[0] = token_id;
++    std::fill(id_ptr + 1, id_ptr + EMBED_BATCH_LEN, int64_t{0});
++    m_pred_emb_batch_step.data<int64_t>()[0] = generation_step;
++
++    run_and_time([&]{ m_talker_code_predictor_embedding.infer(); }, roles::CODE_PREDICTOR_EMBEDDING, m_perf_ms, m_perf_calls);
++    // View of the first batch row ([1,1,H]); no copy. Valid until the next
++    // embedding infer, same contract as the dynamic hot path.
++    const auto out_full = m_talker_code_predictor_embedding.get_output_tensor(0);
++    OPENVINO_ASSERT(out_full.get_shape().size() == 3 && out_full.get_shape()[2] == m_talker_hidden_size,
++                    "Static NPU predictor embedding output must be [1, T, ", m_talker_hidden_size, "]");
++    return ov::Tensor(out_full, ov::Coordinate{0, 0, 0}, ov::Coordinate{1, 1, m_talker_hidden_size});
++}
++
++// NPU static batch lookup for one reference-code group: single [1,EMBED_BATCH_LEN]
++// inference instead of a per-token loop; trimmed back to the real length.
++ov::Tensor Qwen3TTSImpl::infer_predictor_embedding_static_batch(const std::vector<int64_t>& token_ids, int64_t generation_step) {
++    OPENVINO_ASSERT(!token_ids.empty(), "Static NPU predictor embedding batch requires at least one token");
++    int64_t* id_ptr = m_pred_emb_batch_ids.data<int64_t>();
++    m_pred_emb_batch_step.data<int64_t>()[0] = generation_step;
++    const size_t total = token_ids.size();
++    const size_t batch = static_cast<size_t>(EMBED_BATCH_LEN);
++    const size_t hidden = m_talker_hidden_size;
++    std::vector<float> accum;
++    accum.reserve(total * hidden);
++    for (size_t offset = 0; offset < total; offset += batch) {
++        const size_t chunk = std::min(batch, total - offset);
++        std::copy(token_ids.begin() + offset, token_ids.begin() + offset + chunk, id_ptr);
++        std::fill(id_ptr + chunk, id_ptr + batch, int64_t{0});
++        run_and_time([&]{ m_talker_code_predictor_embedding.infer(); }, roles::CODE_PREDICTOR_EMBEDDING, m_perf_ms, m_perf_calls);
++        const auto out_full = m_talker_code_predictor_embedding.get_output_tensor(0);
++        OPENVINO_ASSERT(out_full.get_shape().size() == 3 && out_full.get_shape()[2] == hidden,
++                        "Static NPU predictor embedding output must be [1, T, ", hidden, "]");
++        const float* src = out_full.data<const float>();
++        accum.insert(accum.end(), src, src + chunk * hidden);
++    }
++    ov::Tensor out(ov::element::f32, ov::Shape{1, total, hidden});
++    std::copy(accum.begin(), accum.end(), out.data<float>());
++    return out;
++}
++
+ int64_t Qwen3TTSImpl::sample_token_from_logits(const ov::Tensor& logits,
+                                                const SpeechGenerationConfig& generation_config,
+                                                const std::vector<int64_t>& generated,
+@@ -1251,7 +1806,7 @@ std::vector<int64_t> Qwen3TTSImpl::generate_codec_groups(const ov::Tensor& past_
+     auto feed_token = [&](const float* src, bool reset) -> ov::Tensor {
+         // Use pre-allocated inputs_embeds tensor from infer_request,
+         // instead of allocating our own unaligned memory. Copy data directly into it.
+-        ov::Tensor tok = m_talker_code_predictor.get_tensor("inputs_embeds");
++        ov::Tensor& tok = m_pred_inputs;
+         std::memcpy(tok.data(), src, hidden * sizeof(float));
+         return infer_predictor(tok, reset);
+     };
+@@ -1313,6 +1868,18 @@ Text2SpeechDecodedResults Qwen3TTSImpl::decode_from_prefill(const ov::Tensor& ta
+     if (max_steps == SIZE_MAX) {
+         max_steps = 2048;
+     }
++    if (m_talker_npu) {
++        // NPU profile: hard cap of 256 generated tokens, and never run past the
++        // compiled KV window (prefill + response budget).
++        max_steps = std::min<size_t>(max_steps, 256);
++        const size_t kv_budget = m_talker_max_prompt_len + m_talker_min_response_len;
++        const size_t prefill_len = talker_prefill.get_shape()[1];
++        if (prefill_len < kv_budget) {
++            max_steps = std::min<size_t>(max_steps, kv_budget - prefill_len);
++        } else {
++            max_steps = 0;
++        }
++    }
+     // Reference HF generate() computes a token's residual codes on the NEXT forward call (fed
+     // that token as input), and its loop stops as soon as max_new_tokens is reached -- before
+     // that extra call happens -- so the last sampled token's codes are silently dropped whenever
+@@ -1326,9 +1893,11 @@ Text2SpeechDecodedResults Qwen3TTSImpl::decode_from_prefill(const ov::Tensor& ta
+ 
+     std::mt19937 rng(generation_config.rng_seed != 0 ? static_cast<uint32_t>(generation_config.rng_seed) : std::random_device{}());
+     size_t absolute_pos = talker_prefill.get_shape()[1];
++    m_stop_reason = "max_new_tokens";
+     for (size_t step = 0; step < max_steps; ++step) {
+         int64_t token = sample_token_from_logits(logits, generation_config, generated_main, suppress_tokens, rng);
+         if (token == m_ids.codec_eos_token_id) {
++            m_stop_reason = "eos";
+             break;
+         }
+         generated_main.push_back(token);
+@@ -1386,6 +1955,7 @@ Text2SpeechDecodedResults Qwen3TTSImpl::decode_from_prefill(const ov::Tensor& ta
+         hidden_states = m_talker.get_tensor(hidden_out_name);
+         ++absolute_pos;
+     }
++    m_generated_frames = static_cast<int64_t>(all_codes.size() / m_ids.num_code_groups);
+ 
+     std::vector<int64_t> codes_for_decode;
+     size_t ref_frames = 0;
+@@ -1445,6 +2015,157 @@ Text2SpeechDecodedResults Qwen3TTSImpl::decode_from_prefill(const ov::Tensor& ta
+     return result;
+ }
+ 
++Text2SpeechCodecStreamResult Qwen3TTSImpl::decode_from_prefill_stream(
++    const ov::Tensor& talker_prefill,
++    const ov::Tensor& tts_pad,
++    const ov::Tensor& trailing_text_hidden,
++    const SpeechGenerationConfig& generation_config,
++    const std::vector<bool>& suppress_tokens,
++    const Text2SpeechCodecStreamCallback& callback,
++    size_t chunk_frames,
++    const ov::Tensor& speaker_embedding,
++    const ov::Tensor& ref_codec_ids) {
++    Text2SpeechCodecStreamResult result;
++    result.speaker_embedding = speaker_embedding;
++    result.ref_codec_ids = ref_codec_ids;
++    OPENVINO_ASSERT(m_ids.num_code_groups == 16,
++                    "Qwen3 codec streaming requires exactly 16 codec groups, got ",
++                    m_ids.num_code_groups);
++
++    auto prefill_mask = make_causal_attention_mask_4d(talker_prefill.get_shape()[1]);
++    auto prefill_pos = make_position_ids_prefill(talker_prefill.get_shape()[1]);
++    auto logits = infer_talker(talker_prefill, prefill_mask, prefill_pos, true);
++    const char* hidden_out_name = "last_hidden_state";
++    auto hidden_states = m_talker.get_tensor(hidden_out_name);
++    OPENVINO_ASSERT(hidden_states.get_shape().size() == 3, "Talker last_hidden_state must have rank 3");
++    const size_t hidden = hidden_states.get_shape()[2];
++    OPENVINO_ASSERT(tts_pad.get_shape().size() == 3 && tts_pad.get_shape()[2] == hidden,
++                    "tts_pad hidden size (", tts_pad.get_shape()[2], ") must match talker hidden size (", hidden, ")");
++
++    std::vector<int64_t> generated_main;
++    size_t max_steps = generation_config.get_max_new_tokens();
++    if (max_steps == SIZE_MAX) {
++        max_steps = 2048;
++    }
++    if (m_talker_npu) {
++        max_steps = std::min<size_t>(max_steps, 256);
++        const size_t kv_budget = m_talker_max_prompt_len + m_talker_min_response_len;
++        const size_t prefill_len = talker_prefill.get_shape()[1];
++        max_steps = prefill_len < kv_budget ? std::min<size_t>(max_steps, kv_budget - prefill_len) : 0;
++    }
++    // Match decode_from_prefill's HF-compatible max_new_tokens accounting.
++    if (max_steps > 0) {
++        --max_steps;
++    }
++    generated_main.reserve(std::min(max_steps, size_t(8192)));
++
++    std::mt19937 rng(generation_config.rng_seed != 0 ? static_cast<uint32_t>(generation_config.rng_seed)
++                                                      : std::random_device{}());
++    size_t absolute_pos = talker_prefill.get_shape()[1];
++    result.stop_reason = "max_new_tokens";
++
++    const size_t groups_per_frame = m_ids.num_code_groups;
++    std::vector<int64_t> pending;
++    pending.reserve(chunk_frames * groups_per_frame);
++
++    auto emit_frames = [&](size_t frame_count) -> bool {
++        OPENVINO_ASSERT(frame_count > 0 && frame_count <= chunk_frames,
++                        "Invalid codec stream frame count ", frame_count);
++        OPENVINO_ASSERT(pending.size() == frame_count * groups_per_frame,
++                        "Codec stream pending buffer size mismatch");
++        ov::Tensor frames(ov::element::i64, ov::Shape{frame_count, groups_per_frame});
++        std::copy(pending.begin(), pending.end(), frames.data<int64_t>());
++        pending.clear();
++        return callback(frames);
++    };
++
++    auto append_frame = [&](const std::vector<int64_t>& groups) {
++        OPENVINO_ASSERT(groups.size() == groups_per_frame,
++                        "Codec group size mismatch. Expected ", groups_per_frame, ", got ", groups.size());
++        pending.insert(pending.end(), groups.begin(), groups.end());
++        ++result.generated_frames;
++    };
++
++    for (size_t step = 0; step < max_steps; ++step) {
++        int64_t token = sample_token_from_logits(logits, generation_config, generated_main, suppress_tokens, rng);
++        if (token == m_ids.codec_eos_token_id) {
++            result.stop_reason = "eos";
++            break;
++        }
++        generated_main.push_back(token);
++
++        const size_t hs_len = hidden_states.get_shape()[1];
++        ov::Tensor past_hidden(hidden_states, ov::Coordinate{0, hs_len - 1, 0}, ov::Coordinate{1, hs_len, hidden});
++        auto groups = generate_codec_groups(past_hidden, token, generation_config, rng);
++        append_frame(groups);
++
++        if (pending.size() == chunk_frames * groups_per_frame && !emit_frames(chunk_frames)) {
++            result.stop_reason = "cancelled";
++            break;
++        }
++        if (result.stop_reason == "cancelled") {
++            break;
++        }
++
++        // Build the next talker input only after the callback accepts this frame.
++        auto token_embed = infer_embedding(m_talker_embedding, groups[0]);
++        OPENVINO_ASSERT(token_embed.get_shape().size() == 3 && token_embed.get_shape()[2] == hidden,
++                        "Talker embedding hidden size (", token_embed.get_shape()[2],
++                        ") must match talker hidden size (", hidden, ")");
++        float* token_embed_ptr = token_embed.data<float>();
++        for (size_t g = 1; g < groups.size(); ++g) {
++            auto pred_emb = infer_predictor_embedding(groups[g], static_cast<int64_t>(g - 1));
++            OPENVINO_ASSERT(pred_emb.get_shape().size() == 3 && pred_emb.get_shape()[1] == 1 &&
++                                pred_emb.get_shape()[2] == token_embed.get_shape()[2],
++                            "Code predictor residual embedding shape mismatch. Expected [1, 1, ",
++                            token_embed.get_shape()[2], "], got ", pred_emb.get_shape());
++            const float* pred_ptr = pred_emb.data<const float>();
++            for (size_t h_i = 0; h_i < token_embed.get_shape()[2]; ++h_i) {
++                token_embed_ptr[h_i] += pred_ptr[h_i];
++            }
++        }
++        if (generation_config.non_streaming_mode) {
++            const float* tts_pad_ptr = tts_pad.data<const float>();
++            for (size_t h_i = 0; h_i < token_embed.get_shape()[2]; ++h_i) {
++                token_embed_ptr[h_i] += tts_pad_ptr[h_i];
++            }
++        } else if (trailing_text_hidden) {
++            OPENVINO_ASSERT(trailing_text_hidden.get_shape().size() == 3,
++                            "trailing_text_hidden is expected to have shape [1, T, H]");
++            OPENVINO_ASSERT(trailing_text_hidden.get_shape()[0] == 1,
++                            "trailing_text_hidden batch size is expected to be 1");
++            OPENVINO_ASSERT(trailing_text_hidden.get_shape()[2] == token_embed.get_shape()[2],
++                            "trailing_text_hidden hidden size mismatch");
++            const size_t trailing_len = trailing_text_hidden.get_shape()[1];
++            const float* trailing_ptr = trailing_text_hidden.data<const float>();
++            const float* add_ptr = step < trailing_len
++                ? trailing_ptr + step * token_embed.get_shape()[2]
++                : tts_pad.data<const float>();
++            for (size_t h_i = 0; h_i < token_embed.get_shape()[2]; ++h_i) {
++                token_embed_ptr[h_i] += add_ptr[h_i];
++            }
++        }
++
++        auto attn = make_decode_attention_mask_4d(absolute_pos + 1);
++        auto pos = make_position_ids_decode(absolute_pos);
++        logits = infer_talker(token_embed, attn, pos, false);
++        hidden_states = m_talker.get_tensor(hidden_out_name);
++        ++absolute_pos;
++    }
++
++    if (result.stop_reason != "cancelled" && !pending.empty()) {
++        const size_t tail_frames = pending.size() / groups_per_frame;
++        if (!emit_frames(tail_frames)) {
++            result.stop_reason = "cancelled";
++        }
++    }
++
++    m_stop_reason = result.stop_reason;
++    m_generated_frames = result.generated_frames;
++    perf_print_and_reset();
++    return result;
++}
++
+ ov::Tensor Qwen3TTSImpl::make_causal_attention_mask_4d(size_t length) {
+     ov::Tensor mask(ov::element::f32, ov::Shape{1, 1, length, length});
+     float* data = mask.data<float>();
+@@ -1555,19 +2276,21 @@ std::vector<float> Qwen3TTSImpl::decode_speech_tokenizer(const std::vector<int64
+ 
+     size_t start = 0;
+     while (start < num_frames) {
+-        const size_t end = std::min(start + static_cast<size_t>(DECODER_CHUNK_SIZE), num_frames);
++        const size_t end = std::min(start + static_cast<size_t>(m_decoder_chunk_size), num_frames);
+         const size_t ctx = (start > static_cast<size_t>(DECODER_LEFT_CONTEXT)) ? static_cast<size_t>(DECODER_LEFT_CONTEXT) : start;
+         const size_t chunk_start = start - ctx;
+         const size_t chunk_len = end - chunk_start;
+ 
+         const size_t src_offset = chunk_start * m_decoder_num_quantizers;
+-        const size_t padded_len = static_cast<size_t>(DECODER_WINDOW_LEN);
++        const size_t padded_len = static_cast<size_t>(m_decoder_chunk_size + DECODER_LEFT_CONTEXT);
+         OPENVINO_ASSERT(chunk_len <= padded_len, "Speech tokenizer decoder chunk length exceeds the padded trace length");
+-        ov::Tensor audio_codes;
+-
+-        // New layout [B,Q,T]: always allocate and transpose from frame-major source.
+-        audio_codes = ov::Tensor(ov::element::i64, ov::Shape{1, m_decoder_num_quantizers, padded_len});
+-        int64_t* dst = audio_codes.data<int64_t>();
++        // Refill the request-bound persistent [1,Q,window] tensor in place so
++        // every window uses the same address and the graph can be replayed.
++        OPENVINO_ASSERT(m_decoder_static_input.get_shape().size() == 3 &&
++                        m_decoder_static_input.get_shape()[1] == m_decoder_num_quantizers &&
++                        m_decoder_static_input.get_shape()[2] == padded_len,
++                        "Static speech tokenizer decoder input is not the configured [1,Q,window] tensor");
++        int64_t* dst = m_decoder_static_input.data<int64_t>();
+         std::fill_n(dst, m_decoder_num_quantizers * padded_len, int64_t{0});
+         const int64_t* src = codes.data() + src_offset;
+         for (size_t t = 0; t < chunk_len; ++t) {
+@@ -1589,7 +2312,6 @@ std::vector<float> Qwen3TTSImpl::decode_speech_tokenizer(const std::vector<int64
+             }
+         }
+ 
+-        m_speech_tokenizer_decoder.set_tensor("audio_codes", audio_codes);
+         run_and_time([&]{ m_speech_tokenizer_decoder.infer(); }, roles::SPEECH_TOKENIZER_DECODER, m_perf_ms, m_perf_calls);
+         const auto out = m_speech_tokenizer_decoder.get_tensor("waveform");
+         OPENVINO_ASSERT(out.get_element_type() == ov::element::f32,
+@@ -1966,9 +2688,107 @@ Text2SpeechDecodedResults Qwen3TTSImpl::generate(const std::vector<std::string>&
+     return result;
+ }
+ 
+-Text2SpeechDecodedResults Qwen3TTSImpl::generate_voice_clone(const std::string& text,
+-                                                             const Qwen3VoiceClonePrompt& prompt,
+-                                                             const SpeechGenerationConfig& generation_config) {
++Text2SpeechCodecStreamResult Qwen3TTSImpl::generate_codec_stream(
++    const std::string& text,
++    const ov::Tensor& speaker_embedding,
++    const SpeechGenerationConfig& generation_config,
++    const Text2SpeechCodecStreamCallback& callback,
++    size_t chunk_frames) {
++    OPENVINO_ASSERT(callback, "Qwen3-TTS codec streaming requires a frame callback");
++    OPENVINO_ASSERT(chunk_frames == 4 || chunk_frames == 8,
++                    "Qwen3-TTS codec stream chunk_frames must be 4 or 8");
++
++    const bool base_model = is_base_model();
++    if (m_tts_model_type == "voice_design") {
++        OPENVINO_ASSERT(generation_config.speaker.empty(),
++                        "Qwen3 VoiceDesign does not support 'speaker'. Remove speaker and use 'instruct'.");
++        OPENVINO_ASSERT(!speaker_embedding,
++                        "Qwen3 VoiceDesign does not accept external speaker_embedding. Use language/instruct only.");
++        OPENVINO_ASSERT(!generation_config.instruct.empty(),
++                        "Qwen3 VoiceDesign requires a non-empty 'instruct' property.");
++    } else if (m_tts_model_type == "custom_voice") {
++        OPENVINO_ASSERT(!speaker_embedding,
++                        "Qwen3 CustomVoice does not accept external speaker_embedding. Use 'speaker' property instead.");
++        OPENVINO_ASSERT(!generation_config.speaker.empty(),
++                        "Qwen3 CustomVoice requires a non-empty 'speaker' property.");
++    } else if (base_model) {
++        OPENVINO_ASSERT(speaker_embedding || generation_config.ref_audio,
++                        "Qwen3 Base requires a voice source: provide either 'speaker_embedding' or 'ref_audio'.");
++    }
++
++    if (!base_model &&
++        (!generation_config.ref_text.empty() || static_cast<bool>(generation_config.ref_audio) ||
++         static_cast<bool>(generation_config.ref_codec_ids))) {
++        OPENVINO_THROW("ref_text/ref_audio/ref_codec_ids are supported only for Qwen3 Base models");
++    }
++
++    const bool x_vector_only_mode = base_model &&
++        generation_config.ref_text.empty() &&
++        !static_cast<bool>(generation_config.ref_codec_ids);
++    ov::Tensor effective_speaker_embedding = speaker_embedding;
++    if (base_model && !effective_speaker_embedding && generation_config.ref_audio) {
++        effective_speaker_embedding = extract_qwen3_speaker_embedding_from_audio(generation_config.ref_audio);
++    }
++
++    const bool has_icl_prompt = base_model && !x_vector_only_mode &&
++        (!generation_config.ref_text.empty() || static_cast<bool>(generation_config.ref_audio) ||
++         static_cast<bool>(generation_config.ref_codec_ids));
++    if (has_icl_prompt) {
++        OPENVINO_ASSERT(!generation_config.ref_text.empty(),
++                        "Qwen3 Base ICL voice cloning requires non-empty 'ref_text'.");
++        OPENVINO_ASSERT(effective_speaker_embedding,
++                        "Qwen3 Base ICL voice cloning requires a speaker source: pass 'speaker_embedding' "
++                        "or provide 'ref_audio'.");
++
++        ov::Tensor resolved_ref_code = generation_config.ref_codec_ids;
++        if (!resolved_ref_code && generation_config.ref_audio) {
++            resolved_ref_code = extract_qwen3_ref_code_from_audio(generation_config.ref_audio);
++        }
++        OPENVINO_ASSERT(resolved_ref_code,
++                        "Qwen3 Base ICL voice cloning requires reference codec ids: pass 'ref_codec_ids' "
++                        "or provide 'ref_audio' so ref codes can be extracted.");
++
++        Qwen3VoiceClonePrompt prompt;
++        prompt.ref_spk_embedding = effective_speaker_embedding;
++        prompt.ref_text = generation_config.ref_text;
++        prompt.ref_code = resolved_ref_code;
++        auto prepared = prepare_voice_clone_prefill(text, prompt, generation_config);
++        return decode_from_prefill_stream(prepared.talker_prefill,
++                                          prepared.tts_pad,
++                                          prepared.trailing_text_hidden,
++                                          generation_config,
++                                          prepared.suppress_tokens,
++                                          callback,
++                                          chunk_frames,
++                                          effective_speaker_embedding,
++                                          resolved_ref_code);
++    }
++
++    auto prepared = prepare_standard_prefill(text, effective_speaker_embedding, generation_config);
++    return decode_from_prefill_stream(prepared.talker_prefill,
++                                      prepared.tts_pad,
++                                      prepared.trailing_text_hidden,
++                                      generation_config,
++                                      prepared.suppress_tokens,
++                                      callback,
++                                      chunk_frames,
++                                      effective_speaker_embedding,
++                                      ov::Tensor{});
++}
++
++Text2SpeechReferenceArtifacts Qwen3TTSImpl::prepare_reference(const ov::Tensor& ref_audio) {
++    OPENVINO_ASSERT(is_base_model(), "prepare_reference is supported only for Qwen3 Base models");
++    OPENVINO_ASSERT(ref_audio, "prepare_reference requires non-empty ref_audio");
++    Text2SpeechReferenceArtifacts result;
++    result.speaker_embedding = extract_qwen3_speaker_embedding_from_audio(ref_audio);
++    result.ref_codec_ids = extract_qwen3_ref_code_from_audio(ref_audio);
++    return result;
++}
++
++Qwen3TTSImpl::PreparedSpeechInput Qwen3TTSImpl::prepare_voice_clone_prefill(
++    const std::string& text,
++    const Qwen3VoiceClonePrompt& prompt,
++    const SpeechGenerationConfig& generation_config) {
+     OPENVINO_ASSERT(is_base_model(), "Qwen3 voice-clone prompt generation is supported only for Base models");
+     OPENVINO_ASSERT(!prompt.ref_text.empty(), "Qwen3 voice-clone ICL mode requires a non-empty reference transcript");
+     OPENVINO_ASSERT(!prompt.ref_code.get_shape().empty(), "Qwen3 voice-clone ICL mode requires reference codec ids");
+@@ -1982,9 +2802,6 @@ Text2SpeechDecodedResults Qwen3TTSImpl::generate_voice_clone(const std::string&
+ 
+     std::vector<bool> suppress_tokens = compute_suppress_tokens();
+ 
+-    auto result = Text2SpeechDecodedResults{};
+-    result.output_sample_rate = m_output_sample_rate;
+-
+     // Tokenize the reference and target turns SEPARATELY, then concatenate token ids,
+     // mirroring upstream qwen_tts (ref_id[:, 3:-2] ++ text_id[:, 3:-5]). Gluing the raw
+     // strings before tokenization could merge tokens across the ref/target seam (BPE
+@@ -2166,12 +2983,174 @@ Text2SpeechDecodedResults Qwen3TTSImpl::generate_voice_clone(const std::string&
+ 
+     talker_prefill = prepend_instruct_embed(talker_prefill, generation_config.instruct);
+ 
+-    return decode_from_prefill(talker_prefill,
+-                               tts_pad,
+-                               trailing_text_hidden,
++    PreparedSpeechInput prepared;
++    prepared.talker_prefill = talker_prefill;
++    prepared.tts_pad = tts_pad;
++    prepared.trailing_text_hidden = trailing_text_hidden;
++    prepared.suppress_tokens = suppress_tokens;
++    prepared.speaker_embedding = prompt.ref_spk_embedding;
++    prepared.ref_codec_ids = prompt.ref_code;
++    return prepared;
++}
++
++Qwen3TTSImpl::PreparedSpeechInput Qwen3TTSImpl::prepare_standard_prefill(
++    const std::string& text,
++    const ov::Tensor& speaker_embedding,
++    const SpeechGenerationConfig& generation_config) {
++    const std::string language = normalize_text_language(generation_config.language);
++    const std::string speaker = normalize_speaker(generation_config.speaker);
++    const bool base_model = is_base_model();
++    const std::string assistant_text = "<|im_start|>assistant\n" + text + "<|im_end|>\n<|im_start|>assistant\n";
++    auto input = m_tokenizer.encode(assistant_text);
++    auto input_ids_tensor = input.input_ids;
++
++    OPENVINO_ASSERT(input_ids_tensor.get_element_type() == ov::element::i64,
++                    "Qwen3-TTS tokenizer must produce i64 input_ids tensor");
++    const auto input_shape = input_ids_tensor.get_shape();
++    OPENVINO_ASSERT(input_shape.size() == 2 && input_shape[0] == 1, "Expected input_ids shape [1, T]");
++    const size_t input_len = input_shape[1];
++    const int64_t* input_ids = input_ids_tensor.data<const int64_t>();
++
++    auto speaker_and_codec_prefill = make_speaker_and_codec_prefill_ids(language, speaker);
++    auto codec_prefill_embed0 = infer_embedding_seq(m_talker_embedding, speaker_and_codec_prefill);
++    auto codec_prefill_embed1 = infer_embedding_seq(m_talker_embedding, {m_ids.codec_pad_id, m_ids.codec_bos_id});
++
++    int64_t speaker_token_id = -1;
++    if (!base_model && !speaker.empty()) {
++        auto spk_it = m_ids.spk_id.find(speaker);
++        if (spk_it != m_ids.spk_id.end()) {
++            speaker_token_id = spk_it->second;
++        } else if (m_tts_model_type == "custom_voice") {
++            OPENVINO_THROW("Unsupported Qwen3 CustomVoice speaker '",
++                           generation_config.speaker,
++                           "'. Use a speaker id from the model config.");
++        }
++    }
++    ov::Tensor speaker_embed;
++    bool has_speaker_embed = false;
++    if (base_model) {
++        OPENVINO_ASSERT(speaker_embedding,
++                        "Qwen3 Base requires speaker_embedding input. "
++                        "Provide a speaker embedding tensor shaped [D], [1,D], or [1,1,D].");
++        speaker_embed = normalize_external_speaker_embedding(speaker_embedding, codec_prefill_embed0.get_shape()[2]);
++        has_speaker_embed = true;
++    } else if (speaker_token_id != -1) {
++        speaker_embed = infer_embedding(m_talker_embedding, speaker_token_id);
++        has_speaker_embed = true;
++    }
++
++    auto special_embeds = infer_special_embeds();
++    const size_t hidden = special_embeds.hidden;
++    const ov::Tensor& tts_bos = special_embeds.bos;
++    const ov::Tensor& tts_eos = special_embeds.eos;
++    const ov::Tensor& tts_pad = special_embeds.pad;
++
++    ov::Tensor codec_input_embedding;
++    if (has_speaker_embed) {
++        codec_input_embedding = concat_embed({codec_prefill_embed0, speaker_embed, codec_prefill_embed1});
++    } else {
++        codec_input_embedding = concat_embed({codec_prefill_embed0, codec_prefill_embed1});
++    }
++    OPENVINO_ASSERT(codec_input_embedding.get_shape()[2] == hidden,
++                    "Qwen3 talker embedding hidden size (", codec_input_embedding.get_shape()[2],
++                    ") must match talker text embedding hidden size (", hidden, ")");
++
++    const std::vector<int64_t> role_tokens(input_ids, input_ids + std::min<size_t>(3, input_len));
++    auto role_embed = infer_embedding_seq(m_talker_text_embedding, role_tokens);
++
++    const size_t codec_len = codec_input_embedding.get_shape()[1];
++    OPENVINO_ASSERT(codec_len >= 2, "codec_input_embedding must contain at least codec_pad_id and codec_bos_id");
++    ov::Tensor tts_pad_expand(ov::element::f32, ov::Shape{1, codec_len - 2, hidden});
++    for (size_t i = 0; i < codec_len - 2; ++i) {
++        std::copy_n(tts_pad.data<const float>(), hidden, tts_pad_expand.data<float>() + i * hidden);
++    }
++    ov::Tensor left_codec_sum(ov::element::f32, ov::Shape{1, codec_len - 1, hidden});
++    const float* codec_ptr = codec_input_embedding.data<const float>();
++    float* left_ptr = left_codec_sum.data<float>();
++    for (size_t i = 0; i < codec_len - 2; ++i) {
++        const float* a = tts_pad_expand.data<const float>() + i * hidden;
++        const float* b = codec_ptr + i * hidden;
++        for (size_t j = 0; j < hidden; ++j) {
++            left_ptr[i * hidden + j] = a[j] + b[j];
++        }
++    }
++    {
++        const float* a = tts_bos.data<const float>();
++        const float* b = codec_ptr + (codec_len - 2) * hidden;
++        for (size_t j = 0; j < hidden; ++j) {
++            left_ptr[(codec_len - 2) * hidden + j] = a[j] + b[j];
++        }
++    }
++
++    auto text_embed_full = infer_embedding_seq(
++        m_talker_text_embedding,
++        std::vector<int64_t>(input_ids + std::min<size_t>(3, input_len), input_ids + input_len));
++    const size_t text_tokens_len = text_embed_full.get_shape()[1];
++    const size_t trimmed_len = text_tokens_len > 5 ? text_tokens_len - 5 : 0;
++    ov::Tensor text_embed_trimmed = (trimmed_len > 0)
++        ? ov::Tensor(text_embed_full, ov::Coordinate{0, 0, 0}, ov::Coordinate{1, trimmed_len, hidden})
++        : ov::Tensor(ov::element::f32, ov::Shape{1, 0, hidden});
++
++    ov::Tensor talker_prefill;
++    ov::Tensor trailing_text_hidden;
++    if (generation_config.non_streaming_mode) {
++        ov::Tensor text_with_eos = concat_embed({text_embed_trimmed, tts_eos});
++        auto codec_pad_for_text = infer_embedding_seq(
++            m_talker_embedding,
++            std::vector<int64_t>(trimmed_len + 1, m_ids.codec_pad_id));
++        ov::Tensor text_side(ov::element::f32, ov::Shape{1, trimmed_len + 1, hidden});
++        for (size_t i = 0; i < (trimmed_len + 1) * hidden; ++i) {
++            text_side.data<float>()[i] = text_with_eos.data<const float>()[i] +
++                                         codec_pad_for_text.data<const float>()[i];
++        }
++
++        auto codec_bos_embed = infer_embedding(m_talker_embedding, m_ids.codec_bos_id);
++        ov::Tensor pad_plus_codec_bos(ov::element::f32, ov::Shape{1, 1, hidden});
++        for (size_t j = 0; j < hidden; ++j) {
++            pad_plus_codec_bos.data<float>()[j] = tts_pad.data<const float>()[j] +
++                                                   codec_bos_embed.data<const float>()[j];
++        }
++        talker_prefill = concat_embed({role_embed, left_codec_sum, text_side, pad_plus_codec_bos});
++    } else {
++        OPENVINO_ASSERT(trimmed_len > 0,
++                        "Streaming mode expects at least one target text token after trimming");
++        ov::Tensor first_text_plus_last_codec(ov::element::f32, ov::Shape{1, 1, hidden});
++        const float* text0 = text_embed_trimmed.data<const float>();
++        const float* codec_last = codec_input_embedding.data<const float>() + (codec_len - 1) * hidden;
++        for (size_t j = 0; j < hidden; ++j) {
++            first_text_plus_last_codec.data<float>()[j] = text0[j] + codec_last[j];
++        }
++        talker_prefill = concat_embed({role_embed, left_codec_sum, first_text_plus_last_codec});
++
++        const size_t trailing_text_tokens = (trimmed_len > 1 ? (trimmed_len - 1) : 0);
++        ov::Tensor trailing_text_without_eos(ov::element::f32, ov::Shape{1, trailing_text_tokens, hidden});
++        if (trailing_text_tokens > 0) {
++            const float* src = text_embed_trimmed.data<const float>() + hidden;
++            std::copy_n(src, trailing_text_without_eos.get_size(), trailing_text_without_eos.data<float>());
++        }
++        trailing_text_hidden = concat_embed({trailing_text_without_eos, tts_eos});
++    }
++
++    PreparedSpeechInput prepared;
++    prepared.talker_prefill = prepend_instruct_embed(talker_prefill, generation_config.instruct);
++    prepared.tts_pad = tts_pad;
++    prepared.trailing_text_hidden = trailing_text_hidden;
++    prepared.suppress_tokens = compute_suppress_tokens();
++    prepared.speaker_embedding = speaker_embedding;
++    return prepared;
++}
++
++Text2SpeechDecodedResults Qwen3TTSImpl::generate_voice_clone(
++    const std::string& text,
++    const Qwen3VoiceClonePrompt& prompt,
++    const SpeechGenerationConfig& generation_config) {
++    auto prepared = prepare_voice_clone_prefill(text, prompt, generation_config);
++    return decode_from_prefill(prepared.talker_prefill,
++                               prepared.tts_pad,
++                               prepared.trailing_text_hidden,
+                                generation_config,
+-                               suppress_tokens,
+-                               prompt.ref_code);
++                               prepared.suppress_tokens,
++                               prepared.ref_codec_ids);
+ }
+ 
+ void Qwen3TTSImpl::perf_print_and_reset() const {
+@@ -2207,6 +3186,28 @@ void Qwen3TTSImpl::perf_print_and_reset() const {
+     }
+     std::cout << "[QWEN3_TTS_PERF] Total accumulated component time : "
+               << std::fixed << std::setprecision(1) << total_accumulated_ms << " ms" << std::endl;
++    std::cout << "[QWEN3_TTS_PERF] stop_reason=" << (m_stop_reason.empty() ? "unknown" : m_stop_reason)
++              << " generated_frames=" << m_generated_frames << std::endl;
++    // TTS-local: also dump perf to a JSON file so callers can capture evidence
++    // without intercepting the process stdout (C++ streams bypass Python sys.stdout).
++    if (const char* perf_json = std::getenv("OV_GENAI_QWEN_TTS_PERF_JSON")) {
++        nlohmann::json j;
++        j["stop_reason"] = m_stop_reason.empty() ? "unknown" : m_stop_reason;
++        j["generated_frames"] = m_generated_frames;
++        j["talker_prefill_tokens"] = m_talker_prefill_tokens;
++        j["total_accumulated_ms"] = total_accumulated_ms;
++        nlohmann::json stages = nlohmann::json::object();
++        for (const auto& [name, total_ms] : entries) {
++            const int64_t count = m_perf_calls.count(name) ? m_perf_calls.at(name) : 1;
++            const std::string device = m_perf_device.count(name) ? m_perf_device.at(name) : "unknown";
++            stages[name] = {{"device", device}, {"ms", total_ms}, {"calls", count}};
++        }
++        j["stages"] = stages;
++        std::ofstream out(perf_json);
++        if (out.is_open()) {
++            out << j.dump(2);
++        }
++    }
+     m_perf_ms.clear();
+     m_perf_calls.clear();
+     m_talker_prefill_tokens = 0;
+diff --git a/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.hpp b/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.hpp
+index 91a32b5a..71241244 100644
+--- a/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.hpp
++++ b/src/cpp/src/speech_generation/qwen3_tts/qwen3_tts_model.hpp
+@@ -23,6 +23,14 @@ public:
+         ov::Tensor ref_code;
+         std::string ref_text;
+     };
++    struct PreparedSpeechInput {
++        ov::Tensor talker_prefill;
++        ov::Tensor tts_pad;
++        ov::Tensor trailing_text_hidden;
++        std::vector<bool> suppress_tokens;
++        ov::Tensor speaker_embedding;
++        ov::Tensor ref_codec_ids;
++    };
+     Qwen3TTSImpl(const std::filesystem::path& models_path,
+                  const std::string& device,
+                  const ov::AnyMap& properties,
+@@ -32,6 +40,15 @@ public:
+                                        const ov::Tensor& speaker_embedding,
+                                        const SpeechGenerationConfig& generation_config) override;
+ 
++    Text2SpeechCodecStreamResult generate_codec_stream(
++        const std::string& text,
++        const ov::Tensor& speaker_embedding,
++        const SpeechGenerationConfig& generation_config,
++        const Text2SpeechCodecStreamCallback& callback,
++        size_t chunk_frames) override;
++
++    Text2SpeechReferenceArtifacts prepare_reference(const ov::Tensor& ref_audio) override;
++
+     ov::Shape get_speaker_embedding_shape() const override;
+ 
+ private:
+@@ -84,6 +101,12 @@ private:
+     void reset_predictor_state();
+     ov::Tensor infer_predictor_embedding(int64_t token_id, int64_t generation_step);
+     ov::Tensor infer_predictor_embedding_seq(const std::vector<int64_t>& token_ids, int64_t generation_step);
++    // NPU static embedding paths: hot single-token lookup ([1,1]) and padded
++    // batch lookup ([1,EMBED_BATCH_LEN], pad id 0, trimmed back to real length).
++    ov::Tensor infer_embedding_static_hot(ov::InferRequest& request, int64_t token_id);
++    ov::Tensor infer_embedding_static_batch(ov::InferRequest& request, const std::vector<int64_t>& token_ids);
++    ov::Tensor infer_predictor_embedding_static_hot(int64_t token_id, int64_t generation_step);
++    ov::Tensor infer_predictor_embedding_static_batch(const std::vector<int64_t>& token_ids, int64_t generation_step);
+ 
+     int64_t sample_token_from_logits(const ov::Tensor& logits,
+                                      const SpeechGenerationConfig& generation_config,
+@@ -99,6 +122,14 @@ private:
+                                                    const Qwen3VoiceClonePrompt& prompt,
+                                                    const SpeechGenerationConfig& generation_config);
+ 
++    PreparedSpeechInput prepare_voice_clone_prefill(const std::string& text,
++                                                    const Qwen3VoiceClonePrompt& prompt,
++                                                    const SpeechGenerationConfig& generation_config);
++
++    PreparedSpeechInput prepare_standard_prefill(const std::string& text,
++                                                 const ov::Tensor& speaker_embedding,
++                                                 const SpeechGenerationConfig& generation_config);
++
+     Text2SpeechDecodedResults decode_from_prefill(const ov::Tensor& talker_prefill,
+                                                   const ov::Tensor& tts_pad,
+                                                   const ov::Tensor& trailing_text_hidden,
+@@ -106,6 +137,17 @@ private:
+                                                   const std::vector<bool>& suppress_tokens,
+                                                   const ov::Tensor& ref_codec_ids = ov::Tensor{});
+ 
++    Text2SpeechCodecStreamResult decode_from_prefill_stream(
++        const ov::Tensor& talker_prefill,
++        const ov::Tensor& tts_pad,
++        const ov::Tensor& trailing_text_hidden,
++        const SpeechGenerationConfig& generation_config,
++        const std::vector<bool>& suppress_tokens,
++        const Text2SpeechCodecStreamCallback& callback,
++        size_t chunk_frames,
++        const ov::Tensor& speaker_embedding,
++        const ov::Tensor& ref_codec_ids);
++
+     ov::Tensor make_causal_attention_mask_4d(size_t length);
+     ov::Tensor make_decode_attention_mask_4d(size_t kv_len);
+     ov::Tensor make_position_ids_prefill(size_t length);
+@@ -167,12 +209,25 @@ private:
+     size_t m_pred_position = 0;   // running absolute position within a frame
+     std::vector<ov::Tensor> m_pred_past_k;  // per-layer host KV buffers
+     std::vector<ov::Tensor> m_pred_past_v;
+-    // Pre-allocated reusable tensors for infer_predictor (avoid repeated allocations)
++    // Static predictor inputs are bound once; inference only overwrites contents.
++    ov::Tensor m_pred_inputs; // inputs_embeds, reused across calls
+     ov::Tensor m_pred_attn;   // attention_mask, reused across calls
+     ov::Tensor m_pred_pos;    // position_ids, reused across calls
++    ov::Tensor m_pred_step;   // generation step, reused across calls
++    ov::Tensor m_pred_beam_idx; // static beam index input, reused across calls
+     // Pre-allocated reusable tensors for infer_predictor_embedding (avoid repeated allocations)
+     ov::Tensor m_pred_emb_ids;  // token ids input, reused across calls
+     ov::Tensor m_pred_emb_step;  // generation_steps input, reused across calls
++    // Static NPU embedding buffers (hot [1,1] and batch [1,EMBED_BATCH_LEN]).
++    ov::Tensor m_pred_emb_batch_ids;
++    ov::Tensor m_pred_emb_batch_step;
++    ov::Tensor m_talker_emb_hot_ids;
++    ov::Tensor m_talker_emb_batch_ids;
++    ov::Tensor m_text_emb_hot_ids;
++    ov::Tensor m_text_emb_batch_ids;
++    // The request retains this caller-owned memory. Declare it before the
++    // request so reverse destruction releases the request first.
++    ov::Tensor m_decoder_static_input;  // persistent [1,Q,window] audio_codes input
+     ov::InferRequest m_speech_tokenizer_decoder;
+     bool m_decoder_static = false;  // true when reshaped to a fixed DECODER_WINDOW_LEN window (NPU/GPU)
+     ov::InferRequest m_qwen3_mel_preprocess;
+@@ -194,6 +249,19 @@ private:
+     bool m_has_speaker_encoder = false;
+     bool m_has_speech_tokenizer_encoder = false;
+     bool m_has_qwen3_mel_preprocess = false;
++
++    // TTS-local NPU profile support (patched build; see runtime/qwen3-tts-genai.patch).
++    bool m_talker_npu = false;
++    size_t m_talker_max_prompt_len = 0;
++    size_t m_talker_min_response_len = 0;
++    bool m_talker_embeddings_static = false;
++    bool m_text_embeddings_static = false;
++    bool m_pred_embeddings_static = false;
++    bool m_speaker_encoder_static = false;
++    bool m_codec_encoder_static = false;
++    int64_t m_decoder_chunk_size = 231;
++    std::string m_stop_reason;
++    int64_t m_generated_frames = 0;
+ };
+ 
+ }  // namespace genai
+diff --git a/src/cpp/src/speech_generation/text2speech_pipeline.cpp b/src/cpp/src/speech_generation/text2speech_pipeline.cpp
+index 8876b0b1..914b8315 100644
+--- a/src/cpp/src/speech_generation/text2speech_pipeline.cpp
++++ b/src/cpp/src/speech_generation/text2speech_pipeline.cpp
+@@ -115,6 +115,26 @@ Text2SpeechDecodedResults Text2SpeechPipeline::generate(
+     return m_impl->generate(texts, speaker_embedding, request_config);
+ }
+ 
++Text2SpeechCodecStreamResult Text2SpeechPipeline::generate_codec_stream(
++    const std::string& text,
++    const ov::Tensor& speaker_embedding,
++    const SpeechGenerationConfig& generation_config,
++    const Text2SpeechCodecStreamCallback& callback,
++    size_t chunk_frames) {
++    OPENVINO_ASSERT(callback, "generate_codec_stream requires a frame callback");
++    OPENVINO_ASSERT(chunk_frames == 4 || chunk_frames == 8,
++                    "generate_codec_stream chunk_frames must be 4 or 8, got ",
++                    chunk_frames);
++    SpeechGenerationConfig request_config = generation_config;
++    request_config.validate();
++    return m_impl->generate_codec_stream(text, speaker_embedding, request_config, callback, chunk_frames);
++}
++
++Text2SpeechReferenceArtifacts Text2SpeechPipeline::prepare_reference(const ov::Tensor& ref_audio) {
++    OPENVINO_ASSERT(ref_audio, "prepare_reference requires non-empty ref_audio");
++    return m_impl->prepare_reference(ref_audio);
++}
++
+ SpeechGenerationConfig Text2SpeechPipeline::get_generation_config() const {
+     return m_speech_gen_config;
+ }
+diff --git a/src/cpp/src/speech_generation/text2speech_pipeline_impl.hpp b/src/cpp/src/speech_generation/text2speech_pipeline_impl.hpp
+index 3ace3fe8..1c2fde9e 100644
+--- a/src/cpp/src/speech_generation/text2speech_pipeline_impl.hpp
++++ b/src/cpp/src/speech_generation/text2speech_pipeline_impl.hpp
+@@ -25,6 +25,25 @@ public:
+                                                const ov::Tensor& speaker_embedding,
+                                                const SpeechGenerationConfig& generation_config) = 0;
+ 
++    virtual Text2SpeechCodecStreamResult generate_codec_stream(
++        const std::string& text,
++        const ov::Tensor& speaker_embedding,
++        const SpeechGenerationConfig& generation_config,
++        const Text2SpeechCodecStreamCallback& callback,
++        size_t chunk_frames) {
++        (void)text;
++        (void)speaker_embedding;
++        (void)generation_config;
++        (void)callback;
++        (void)chunk_frames;
++        OPENVINO_THROW("Incremental codec streaming is supported only by the Qwen3-TTS backend");
++    }
++
++    virtual Text2SpeechReferenceArtifacts prepare_reference(const ov::Tensor& ref_audio) {
++        (void)ref_audio;
++        OPENVINO_THROW("Reference preparation is supported only by the Qwen3-TTS backend");
++    }
++
+     virtual SpeechGenerationPerfMetrics get_performance_metrics();
+ 
+     /// @brief Get the expected speaker embedding shape for this backend.
+diff --git a/src/python/openvino_genai/__init__.py b/src/python/openvino_genai/__init__.py
+index 2832c438..a833250f 100644
+--- a/src/python/openvino_genai/__init__.py
++++ b/src/python/openvino_genai/__init__.py
+@@ -169,6 +169,7 @@ from .py_openvino_genai import EmbedResult, EmbeddingPipeline, TextEmbeddingPipe
+ from .py_openvino_genai import (
+     SpeechGenerationConfig,
+     SpeechGenerationPerfMetrics,
++    Text2SpeechCodecStreamResult,
+     Text2SpeechDecodedResults,
+     Text2SpeechPipeline,
+ )
+diff --git a/src/python/openvino_genai/__init__.pyi b/src/python/openvino_genai/__init__.pyi
+index 51468d63..1b7c7ee8 100644
+--- a/src/python/openvino_genai/__init__.pyi
++++ b/src/python/openvino_genai/__init__.pyi
+@@ -91,6 +91,7 @@ from openvino_genai.py_openvino_genai import TalkerPerfMetrics
+ from openvino_genai.py_openvino_genai import TalkerResults
+ from openvino_genai.py_openvino_genai import TaylorSeerCacheConfig
+ from openvino_genai.py_openvino_genai import Text2ImagePipeline
++from openvino_genai.py_openvino_genai import Text2SpeechCodecStreamResult
+ from openvino_genai.py_openvino_genai import Text2SpeechDecodedResults
+ from openvino_genai.py_openvino_genai import Text2SpeechPipeline
+ from openvino_genai.py_openvino_genai import Text2VideoPipeline
+diff --git a/src/python/openvino_genai/py_openvino_genai.pyi b/src/python/openvino_genai/py_openvino_genai.pyi
+index c82c3eee..a8224348 100644
+--- a/src/python/openvino_genai/py_openvino_genai.pyi
++++ b/src/python/openvino_genai/py_openvino_genai.pyi
+@@ -5673,6 +5673,22 @@ class Text2SpeechDecodedResults:
+     @property
+     def speeches(self) -> list[openvino._pyopenvino.Tensor]:
+         ...
++class Text2SpeechCodecStreamResult:
++    """Result metadata from Qwen3-TTS generate_codec_stream()."""
++    def __init__(self) -> None:
++        ...
++    @property
++    def generated_frames(self) -> int:
++        ...
++    @property
++    def ref_codec_ids(self) -> openvino._pyopenvino.Tensor:
++        ...
++    @property
++    def speaker_embedding(self) -> openvino._pyopenvino.Tensor:
++        ...
++    @property
++    def stop_reason(self) -> str:
++        ...
+ class Text2SpeechPipeline:
+     """
+     Text-to-speech pipeline
+@@ -5893,6 +5909,15 @@ class Text2SpeechPipeline:
+         """
+     def get_generation_config(self) -> SpeechGenerationConfig:
+         ...
++    def generate_codec_stream(self, text: str, speaker_embedding: typing.Any, generation_config: SpeechGenerationConfig | None, callback: collections.abc.Callable[[openvino._pyopenvino.Tensor], bool], chunk_frames: typing.SupportsInt = 4, **kwargs) -> Text2SpeechCodecStreamResult:
++        """Generate Qwen3 codec frames incrementally without decoding the complete waveform.
++
++        The callback receives a new [N, 16] int64 tensor containing four or eight frames.
++        Returning False cancels before the next talker decode step. A short final chunk is
++        delivered on natural EOS or max_new_tokens completion.
++        """
++    def prepare_reference(self, ref_audio: openvino._pyopenvino.Tensor) -> tuple[openvino._pyopenvino.Tensor, openvino._pyopenvino.Tensor]:
++        """Extract Qwen3 Base speaker_embedding and ref_codec_ids without text generation."""
+     def get_speaker_embedding_shape(self) -> openvino._pyopenvino.Shape:
+         """
+         Get the expected speaker embedding shape for the loaded model. SpeechT5: Shape{1, 512}. Kokoro: Shape{510, 1, 256}. Qwen3 Base: Shape{1, 1, D}.
+diff --git a/src/python/py_speech_generation.cpp b/src/python/py_speech_generation.cpp
+index 5fe65a18..3e677a9d 100644
+--- a/src/python/py_speech_generation.cpp
++++ b/src/python/py_speech_generation.cpp
+@@ -19,6 +19,7 @@ using ov::genai::GenerationConfig;
+ using ov::genai::PerfMetrics;
+ using ov::genai::SpeechGenerationConfig;
+ using ov::genai::SpeechGenerationPerfMetrics;
++using ov::genai::Text2SpeechCodecStreamResult;
+ using ov::genai::Text2SpeechDecodedResults;
+ using ov::genai::Text2SpeechPipeline;
+ 
+@@ -250,6 +251,15 @@ void init_speech_generation_pipeline(py::module_& m) {
+         .def_readonly("speaker_embedding", &Text2SpeechDecodedResults::speaker_embedding)
+         .def_readonly("ref_codec_ids", &Text2SpeechDecodedResults::ref_codec_ids);
+ 
++    py::class_<Text2SpeechCodecStreamResult>(m,
++                                             "Text2SpeechCodecStreamResult",
++                                             "Result metadata from generate_codec_stream().")
++        .def(py::init<>())
++        .def_readonly("stop_reason", &Text2SpeechCodecStreamResult::stop_reason)
++        .def_readonly("generated_frames", &Text2SpeechCodecStreamResult::generated_frames)
++        .def_readonly("speaker_embedding", &Text2SpeechCodecStreamResult::speaker_embedding)
++        .def_readonly("ref_codec_ids", &Text2SpeechCodecStreamResult::ref_codec_ids);
++
+     py::class_<Text2SpeechPipeline>(m, "Text2SpeechPipeline", "Text-to-speech pipeline")
+         .def(
+             py::init([](const std::filesystem::path& models_path, const std::string& device, const py::kwargs& kwargs) {
+@@ -306,6 +316,68 @@ void init_speech_generation_pipeline(py::module_& m) {
+             "generation_config",
+             (text_to_speech_generate_docstring + std::string(" \n ") + speech_generation_config_docstring).c_str())
+ 
++        .def(
++            "generate_codec_stream",
++            [](Text2SpeechPipeline& pipe,
++               const std::string& text,
++               py::object speaker_embedding,
++               const std::optional<SpeechGenerationConfig>& generation_config,
++               py::function callback,
++               size_t chunk_frames,
++               const py::kwargs& kwargs) -> Text2SpeechCodecStreamResult {
++                const std::optional<SpeechGenerationConfig> base_config =
++                    generation_config.has_value() ? generation_config : pipe.get_generation_config();
++                const std::optional<SpeechGenerationConfig> updated_config =
++                    update_speech_generation_config_from_kwargs(base_config, kwargs);
++                OPENVINO_ASSERT(updated_config.has_value(),
++                                "generate_codec_stream requires a speech generation configuration");
++                const ov::Tensor speaker_embedding_tensor = speaker_embedding.is_none()
++                    ? ov::Tensor()
++                    : speaker_embedding.cast<ov::Tensor>();
++
++                ov::genai::Text2SpeechCodecStreamCallback stream_callback =
++                    [callback](const ov::Tensor& frames) -> bool {
++                        py::gil_scoped_acquire acquire;
++                        py::object accepted = callback(frames);
++                        return accepted.cast<bool>();
++                    };
++
++                Text2SpeechCodecStreamResult result;
++                {
++                    py::gil_scoped_release rel;
++                    result = pipe.generate_codec_stream(text,
++                                                        speaker_embedding_tensor,
++                                                        *updated_config,
++                                                        stream_callback,
++                                                        chunk_frames);
++                }
++                return result;
++            },
++            py::arg("text"),
++            "input text for which to generate speech.",
++            py::arg("speaker_embedding"),
++            "Qwen3 Base speaker embedding tensor.",
++            py::arg("generation_config"),
++            "speech generation configuration override.",
++            py::arg("callback"),
++            "callback receiving owned [N, 16] i64 codec-frame tensors; return False to cancel.",
++            py::arg("chunk_frames") = 4,
++            "number of frames per callback, either 4 or 8.")
++
++        .def(
++            "prepare_reference",
++            [](Text2SpeechPipeline& pipe, const ov::Tensor& ref_audio) {
++                ov::genai::Text2SpeechReferenceArtifacts artifacts;
++                {
++                    py::gil_scoped_release rel;
++                    artifacts = pipe.prepare_reference(ref_audio);
++                }
++                return py::make_tuple(artifacts.speaker_embedding, artifacts.ref_codec_ids);
++            },
++            py::arg("ref_audio"),
++            "Qwen3 Base 24 kHz mono f32 reference waveform; returns "
++            "(speaker_embedding, ref_codec_ids) without running text generation.")
++
+         .def("get_generation_config", &Text2SpeechPipeline::get_generation_config, py::return_value_policy::copy)
+         .def("set_generation_config", &Text2SpeechPipeline::set_generation_config, py::arg("config"))
+         .def("get_speaker_embedding_shape", &Text2SpeechPipeline::get_speaker_embedding_shape,

@@ -1,0 +1,236 @@
+{
+  "text": "今天天气真不错，我们下午一起去公园散步吧。",
+  "language": "Chinese",
+  "reference_audio": "D:\\project\\audio\\tts\\Voice Repository\\八重神子.wav",
+  "reference_text": "哎呀，小家伙，你对我的口味了解得很清楚吗？",
+  "torch_version": "2.11.0+xpu",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "torch_threads": 16,
+  "updated_at": "2026-11-13T00:06:15+08:00",
+  "backends": {
+    "xpu": {
+      "device": "XPU",
+      "dtype": "bfloat16",
+      "model_load_seconds": 2.584,
+      "attn_implementation": "sdpa",
+      "sync_overhead_ms_per_call": 0.042,
+      "runs": [
+        {
+          "total_seconds": 19.028,
+          "audio_seconds": 4.64,
+          "rtf": 4.101,
+          "frames": 58,
+          "stages": {
+            "ref_audio_encode": {
+              "seconds": 1.879,
+              "pct": 9.87,
+              "calls": 1
+            },
+            "speaker_embedding": {
+              "seconds": 0.637,
+              "pct": 3.35,
+              "calls": 1
+            },
+            "prompt_build": {
+              "seconds": 0.27,
+              "pct": 1.42,
+              "calls": 1
+            },
+            "text_tokenize_overlap": {
+              "seconds": 0.002,
+              "pct": 0.01,
+              "calls": 2
+            },
+            "model_generate": {
+              "seconds": 11.477,
+              "pct": 60.32,
+              "calls": 1
+            },
+            "talker_generate": {
+              "seconds": 11.433,
+              "pct": 60.08,
+              "calls": 1
+            },
+            "code_predictor": {
+              "seconds": 8.037,
+              "pct": 42.24,
+              "calls": 58
+            },
+            "tokenizer_decode": {
+              "seconds": 4.763,
+              "pct": 25.03,
+              "calls": 1
+            }
+          },
+          "derived": {
+            "prompt_build_excl_encode_and_spk": 0.27,
+            "talker_decode_loop_excl_code_predictor": 3.396,
+            "talker_decode_loop_excl_code_predictor_pct": 17.85,
+            "code_predictor_share_of_talker_pct": 70.3,
+            "code_predictor_ms_per_call": 138.57,
+            "model_generate_prompt_assembly_and_stack": 0.038,
+            "model_generate_prompt_assembly_pct": 0.2,
+            "wrapper_other_seconds": 4.765
+          },
+          "run": 1,
+          "kind": "warmup/compile",
+          "audio": {
+            "samples": 111360,
+            "rms": 0.115278,
+            "peak": 0.59375,
+            "finite": true
+          },
+          "sample_rate": 24000
+        },
+        {
+          "total_seconds": 16.289,
+          "audio_seconds": 4.96,
+          "rtf": 3.284,
+          "frames": 62,
+          "stages": {
+            "ref_audio_encode": {
+              "seconds": 0.044,
+              "pct": 0.27,
+              "calls": 1
+            },
+            "speaker_embedding": {
+              "seconds": 0.01,
+              "pct": 0.06,
+              "calls": 1
+            },
+            "prompt_build": {
+              "seconds": 0.002,
+              "pct": 0.01,
+              "calls": 1
+            },
+            "text_tokenize_overlap": {
+              "seconds": 0.001,
+              "pct": 0.01,
+              "calls": 2
+            },
+            "model_generate": {
+              "seconds": 11.913,
+              "pct": 73.14,
+              "calls": 1
+            },
+            "talker_generate": {
+              "seconds": 11.905,
+              "pct": 73.09,
+              "calls": 1
+            },
+            "code_predictor": {
+              "seconds": 8.786,
+              "pct": 53.94,
+              "calls": 62
+            },
+            "tokenizer_decode": {
+              "seconds": 4.318,
+              "pct": 26.51,
+              "calls": 1
+            }
+          },
+          "derived": {
+            "prompt_build_excl_encode_and_spk": 0.002,
+            "talker_decode_loop_excl_code_predictor": 3.119,
+            "talker_decode_loop_excl_code_predictor_pct": 19.15,
+            "code_predictor_share_of_talker_pct": 73.8,
+            "code_predictor_ms_per_call": 141.71,
+            "model_generate_prompt_assembly_and_stack": 0.006,
+            "model_generate_prompt_assembly_pct": 0.04,
+            "wrapper_other_seconds": 4.319
+          },
+          "run": 2,
+          "kind": "steady",
+          "audio": {
+            "samples": 119040,
+            "rms": 0.098546,
+            "peak": 0.652344,
+            "finite": true
+          },
+          "sample_rate": 24000
+        }
+      ]
+    },
+    "cpu": {
+      "device": "CPU",
+      "dtype": "float32",
+      "model_load_seconds": 1.545,
+      "attn_implementation": "sdpa",
+      "sync_overhead_ms_per_call": 0.0,
+      "runs": [
+        {
+          "total_seconds": 17.098,
+          "audio_seconds": 5.28,
+          "rtf": 3.238,
+          "frames": 66,
+          "stages": {
+            "ref_audio_encode": {
+              "seconds": 0.281,
+              "pct": 1.64,
+              "calls": 1
+            },
+            "speaker_embedding": {
+              "seconds": 0.042,
+              "pct": 0.25,
+              "calls": 1
+            },
+            "prompt_build": {
+              "seconds": 0.278,
+              "pct": 1.62,
+              "calls": 1
+            },
+            "text_tokenize_overlap": {
+              "seconds": 0.002,
+              "pct": 0.01,
+              "calls": 2
+            },
+            "model_generate": {
+              "seconds": 14.208,
+              "pct": 83.1,
+              "calls": 1
+            },
+            "talker_generate": {
+              "seconds": 14.191,
+              "pct": 83.0,
+              "calls": 1
+            },
+            "code_predictor": {
+              "seconds": 10.054,
+              "pct": 58.8,
+              "calls": 66
+            },
+            "tokenizer_decode": {
+              "seconds": 2.287,
+              "pct": 13.38,
+              "calls": 1
+            }
+          },
+          "derived": {
+            "prompt_build_excl_encode_and_spk": 0.278,
+            "talker_decode_loop_excl_code_predictor": 4.137,
+            "talker_decode_loop_excl_code_predictor_pct": 24.19,
+            "code_predictor_share_of_talker_pct": 70.85,
+            "code_predictor_ms_per_call": 152.34,
+            "model_generate_prompt_assembly_and_stack": 0.014,
+            "model_generate_prompt_assembly_pct": 0.08,
+            "wrapper_other_seconds": 2.289
+          },
+          "run": 1,
+          "kind": "steady",
+          "audio": {
+            "samples": 126720,
+            "rms": 0.095127,
+            "peak": 0.56095,
+            "finite": true
+          },
+          "sample_rate": 24000
+        }
+      ]
+    }
+  },
+  "measurement_notes": {
+    "sync": "XPU: torch.xpu.synchronize() on both edges of every measured stage (~0.04-0.07 ms per sync).",
+    "variance": "Shared machine: identical 57-62 frame utterances measured 11.1-19.0 s total across passes; stage percentages and per-frame costs are stable, absolute seconds are not.",
+    "overlap": "talker_generate is nested inside model_generate; code_predictor is nested inside talker_generate. text_tokenize overlaps other stages and is listed for visibility only."
+  }
+}

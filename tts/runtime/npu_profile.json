@@ -1,0 +1,41 @@
+{
+  "default_profile": "full",
+  "profiles": {
+    "full": {
+      "status": "validated",
+      "devices": {
+        "talker_model": "NPU",
+        "talker_embeddings": "NPU",
+        "text_embeddings": "NPU",
+        "code_predictor_model": "NPU",
+        "code_predictor_embeddings": "NPU",
+        "codec_decoder": "NPU",
+        "codec_encoder": "NPU",
+        "speaker_encoder": "NPU",
+        "mel_preprocess": "CPU"
+      },
+      "role_props": {},
+      "decoder_chunk": null,
+      "validated_reference": "Voice Repository/八重神子.wav (124672 samples @24kHz, 487 mel frames)",
+      "note": "默认全 NPU。20 次配对 p50=3.807s、p95=3.917s，为 H1×109.01%，满足 110% 优先规则；音质/稳健性/ASR 达标。仅接受默认参考音频与文字稿；预填充<=192，生成<=256。"
+    },
+    "hybrid": {
+      "status": "validated",
+      "devices": {
+        "talker_model": "NPU",
+        "talker_embeddings": "CPU",
+        "text_embeddings": "CPU",
+        "code_predictor_model": "NPU",
+        "code_predictor_embeddings": "CPU",
+        "codec_decoder": "GPU",
+        "codec_encoder": "CPU",
+        "speaker_encoder": "CPU",
+        "mel_preprocess": "CPU"
+      },
+      "role_props": {},
+      "decoder_chunk": null,
+      "note": "已验证混合备选（H1）。Talker+Predictor NPU，解码 GPU，参考编码 CPU。20 次配对 p50=3.492s、p95=3.587s；音质/稳健性/ASR 全过。任意参考音频需 --ref-text；预填充<=192，生成<=256。"
+    }
+  },
+  "_comment": "2026-11-15 修复后配对复测中 full/H1=109.01%，全 NPU 通过质量、稳健性、ASR 与 110% 规则，启用 full 为默认；hybrid 保留为已验证备选。"
+}

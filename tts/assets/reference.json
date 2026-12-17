@@ -1,0 +1,9 @@
+{
+  "audio": "Voice Repository/八重神子.wav",
+  "text": "哎呀，小家伙，你对我的口味了解得很清楚吗？",
+  "language": "Chinese",
+  "source": "用户提供的默认克隆音色（AGENTS.md 约束）",
+  "transcribed_by": "Qwen3-ASR-0.6B（qwen3-asr 环境，CPU，language=Chinese 与 Auto 结果一致）",
+  "audio_seconds": 5.195,
+  "sample_rate": 48000
+}

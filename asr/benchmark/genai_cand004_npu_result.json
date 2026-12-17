@@ -1,0 +1,67 @@
+{
+  "backend": "openvino-genai",
+  "label": "cand004",
+  "device": "NPU",
+  "precision": "float16",
+  "model_dir": "models\\Qwen3-ASR-0.6B-ov-int4",
+  "cache_dir": "D:\\project\\audio\\asr\\benchmark\\ov_cache\\cand004_npu",
+  "language": "Chinese",
+  "max_new_tokens": 128,
+  "pipeline_props": {
+    "MAX_PROMPT_LEN": 192
+  },
+  "warmup_runs": 1,
+  "python_version": "3.12.16",
+  "openvino_version": "2026.5.0-1-7f05cd89fde",
+  "openvino_genai_version": "2026.5.0.0-1-6f2e701382e",
+  "openvino_tokenizers_version": "2026.5.0.0",
+  "status": "ok",
+  "stage": "done",
+  "audio_seconds": 10.161,
+  "cache_bytes_before": 0,
+  "model_load_seconds": 23.280954300000303,
+  "warmup_seconds": 0.6504160000004049,
+  "perf_metrics": {
+    "load_ms": 23257.0,
+    "generate_ms": {
+      "mean": 641.3319702148438,
+      "std": 0.0
+    },
+    "encode_ms": {
+      "mean": 104.3290023803711,
+      "std": 0.0
+    },
+    "ttft_ms": {
+      "mean": 351.4385070800781,
+      "std": 0.0
+    },
+    "decode_ms": {
+      "mean": 20.758695602416992,
+      "std": 39.1463737487793
+    },
+    "tpot_ms_per_token": {
+      "mean": 13.131904602050781,
+      "std": 7.897097587585449
+    },
+    "throughput_tokens_per_s": {
+      "mean": 76.1504135131836,
+      "std": 45.794368743896484
+    }
+  },
+  "seconds": [
+    0.5074482000018179,
+    0.5054192999996303,
+    0.5072937000004458
+  ],
+  "median_seconds": 0.5072937000004458,
+  "median_rtf": 0.04992556834961577,
+  "texts": [
+    "今天天气不错，我们一起测试语音识别模型的运行速度。这个测试会比较不同的推理后端。",
+    "今天天气不错，我们一起测试语音识别模型的运行速度。这个测试会比较不同的推理后端。",
+    "今天天气不错，我们一起测试语音识别模型的运行速度。这个测试会比较不同的推理后端。"
+  ],
+  "text_matches_reference": false,
+  "reference_text": "今天天气不错。我们一起测试语音识别模型的运行速度。这个测试会比较不同的推理后端。",
+  "peak_working_set_mb": 1419.005952,
+  "cache_bytes_after": 137235144
+}

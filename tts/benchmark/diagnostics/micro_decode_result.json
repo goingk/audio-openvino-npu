@@ -1,0 +1,1679 @@
+{
+  "meta": {
+    "timestamp": "2026-11-13T00:00:38.574969+08:00",
+    "torch": "2.11.0+xpu",
+    "python": "3.12.16 | packaged by Anaconda, Inc. | (main, Oct 26 2026, 20:13:05) [MSC v.1942 64 bit (AMD64)]",
+    "model": "D:\\project\\audio\\tts\\models\\Qwen3-TTS-12Hz-0.6B-Base",
+    "text": "今天天气真不错，我们下午一起去公园散步吧。",
+    "language": "Chinese",
+    "ref_audio": "D:\\project\\audio\\tts\\Voice Repository\\八重神子.wav",
+    "ref_text": "哎呀，小家伙，你对我的口味了解得很清楚吗？",
+    "max_new_tokens": 192,
+    "cpu_threads": 16,
+    "warmup": "none beyond model load; first steps include any one-time kernel setup",
+    "timing": "per-forward xpu sync before/after (synced) and enqueue-only wall (enqueue)",
+    "elapsed_s": 54.55850040001678
+  },
+  "runs": [
+    {
+      "device": "xpu",
+      "dtype": "bfloat16",
+      "status": "ok",
+      "model_load_s": 3.6344870000029914,
+      "prompt_build_s": 3.5447584000066854,
+      "total_generate_s": 22.11470860001282,
+      "audio_s": 4.64,
+      "sample_rate": 24000,
+      "rtf": 4.766100991382073,
+      "max_new_tokens": 192,
+      "talker_calls": 59,
+      "talker_prefill_calls": 1,
+      "token_steps": 58,
+      "token_steps_hit_cap": false,
+      "code_frames": [
+        58
+      ],
+      "code_frames_total": 58,
+      "codec_hz": 12.5,
+      "talker": {
+        "prefill": {
+          "n": 1,
+          "median_s": 0.5664105000032578,
+          "median_ms": 566.4105000032578,
+          "mean_s": 0.5664105000032578,
+          "min_s": 0.5664105000032578,
+          "max_s": 0.5664105000032578,
+          "p95_s": 0.5664105000032578,
+          "p95_ms": 566.4105000032578,
+          "sum_s": 0.5664105000032578,
+          "stdev_s": 0.0
+        },
+        "decode_synced": {
+          "n": 58,
+          "median_s": 0.22273914999095723,
+          "median_ms": 222.73914999095723,
+          "mean_s": 0.25039185172374406,
+          "min_s": 0.1958724999858532,
+          "max_s": 0.7682259000139311,
+          "p95_s": 0.35544273000123217,
+          "p95_ms": 355.4427300012322,
+          "sum_s": 14.522727399977157,
+          "stdev_s": 0.08532300335206842
+        },
+        "decode_enqueue": {
+          "n": 58,
+          "median_s": 0.22217619999719318,
+          "median_ms": 222.17619999719318,
+          "mean_s": 0.2498728551727254,
+          "min_s": 0.1957770999870263,
+          "max_s": 0.7660889000108,
+          "p95_s": 0.3535033850057516,
+          "p95_ms": 353.5033850057516,
+          "sum_s": 14.492625600018073,
+          "stdev_s": 0.08503507399524018
+        },
+        "decode_self": {
+          "n": 58,
+          "median_s": 0.0874881999916397,
+          "median_ms": 87.4881999916397,
+          "mean_s": 0.10096960345028241,
+          "min_s": 0.07342290005180985,
+          "max_s": 0.3908808000269346,
+          "p95_s": 0.13964103005127979,
+          "p95_ms": 139.64103005127978,
+          "sum_s": 5.85623700011638,
+          "stdev_s": 0.05063990322098988
+        },
+        "prefill_positions": [
+          75
+        ]
+      },
+      "talker_generate": {
+        "synced_s": 16.794891800003825,
+        "enqueue_s": 16.79478699999163
+      },
+      "code_predictor": {
+        "calls": 870,
+        "calls_per_token": {
+          "n": 58,
+          "median_s": 15.0,
+          "median_ms": 15000.0,
+          "mean_s": 15.0,
+          "min_s": 15.0,
+          "max_s": 15.0,
+          "p95_s": 15.0,
+          "p95_ms": 15000.0,
+          "sum_s": 870.0,
+          "stdev_s": 0.0
+        },
+        "prefill": {
+          "n": 58,
+          "median_s": 0.00867774999642279,
+          "median_ms": 8.67774999642279,
+          "mean_s": 0.009748881035946021,
+          "min_s": 0.006774100009351969,
+          "max_s": 0.028698299982352182,
+          "p95_s": 0.014437160000670697,
+          "p95_ms": 14.437160000670698,
+          "sum_s": 0.5654351000848692,
+          "stdev_s": 0.0034581201317340654
+        },
+        "prefill_positions": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "decode": {
+          "n": 812,
+          "median_s": 0.009145550007815473,
+          "median_ms": 9.145550007815473,
+          "mean_s": 0.009976669088393975,
+          "min_s": 0.006385500018950552,
+          "max_s": 0.14565739998943172,
+          "p95_s": 0.013646224996773523,
+          "p95_ms": 13.646224996773523,
+          "sum_s": 8.101055299775908,
+          "stdev_s": 0.0075538373901163185
+        },
+        "decode_enqueue": {
+          "n": 812,
+          "median_s": 0.008727649998036213,
+          "median_ms": 8.727649998036213,
+          "mean_s": 0.00954699642894465,
+          "min_s": 0.006326300004730001,
+          "max_s": 0.14496929998858832,
+          "p95_s": 0.0129782900083228,
+          "p95_ms": 12.978290008322801,
+          "sum_s": 7.752161100303056,
+          "stdev_s": 0.007499375538438651
+        },
+        "all_synced": {
+          "n": 870,
+          "median_s": 0.009107099991524592,
+          "median_ms": 9.107099991524592,
+          "mean_s": 0.009961483218230777,
+          "min_s": 0.006385500018950552,
+          "max_s": 0.14565739998943172,
+          "p95_s": 0.01375076999829616,
+          "p95_ms": 13.75076999829616,
+          "sum_s": 8.666490399860777,
+          "stdev_s": 0.0073511685620993375
+        },
+        "per_token_sum": {
+          "n": 58,
+          "median_s": 0.13350799998443108,
+          "median_ms": 133.50799998443108,
+          "mean_s": 0.14942224827346168,
+          "min_s": 0.11889409998548217,
+          "max_s": 0.3773450999869965,
+          "p95_s": 0.21943809494987365,
+          "p95_ms": 219.43809494987366,
+          "sum_s": 8.666490399860777,
+          "stdev_s": 0.04119789955889837
+        }
+      },
+      "core_generate_s": 16.88599210002576,
+      "core_generate_enqueue_s": 16.885862900002394,
+      "tokenizer_decode_s": 5.220753200002946,
+      "tokenizer_decode_enqueue_s": 5.220643100008601,
+      "shares": {
+        "talker_sum_s": 14.522727399977157,
+        "cp_sum_s": 8.666490399860777,
+        "talker_self_sum_s": 5.85623700011638,
+        "cp_of_talker": 0.5967536373280964,
+        "cp_of_core": 0.5132354882392463,
+        "talker_of_core": 0.8600458482954639,
+        "core_of_total": 0.7635638527028104,
+        "tokenizer_of_total": 0.2360760566386084,
+        "ar_plus_decode_gap_s": 0.007963299984112382
+      },
+      "steps": [
+        {
+          "token": 0,
+          "talker_synced_ms": 280.5324999790173,
+          "talker_enqueue_ms": 280.0268999999389,
+          "talker_self_ms": 107.30350000085309,
+          "cp_calls": 15,
+          "cp_synced_ms": 173.2289999781642,
+          "cp_enqueue_ms": 167.1534999331925
+        },
+        {
+          "token": 1,
+          "talker_synced_ms": 229.30279999854974,
+          "talker_enqueue_ms": 229.18679998838343,
+          "talker_self_ms": 84.21380000072531,
+          "cp_calls": 15,
+          "cp_synced_ms": 145.08899999782443,
+          "cp_enqueue_ms": 139.0833000477869
+        },
+        {
+          "token": 2,
+          "talker_synced_ms": 212.22439999110065,
+          "talker_enqueue_ms": 212.08550001028925,
+          "talker_self_ms": 82.10770005825907,
+          "cp_calls": 15,
+          "cp_synced_ms": 130.11669993284158,
+          "cp_enqueue_ms": 125.21679993369617
+        },
+        {
+          "token": 3,
+          "talker_synced_ms": 215.54389997618273,
+          "talker_enqueue_ms": 214.7869000036735,
+          "talker_self_ms": 89.17770005064085,
+          "cp_calls": 15,
+          "cp_synced_ms": 126.36619992554188,
+          "cp_enqueue_ms": 120.97390004782937
+        },
+        {
+          "token": 4,
+          "talker_synced_ms": 220.6163000082597,
+          "talker_enqueue_ms": 220.17529999720864,
+          "talker_self_ms": 87.92859999812208,
+          "cp_calls": 15,
+          "cp_synced_ms": 132.68770001013763,
+          "cp_enqueue_ms": 124.0197999868542
+        },
+        {
+          "token": 5,
+          "talker_synced_ms": 218.26530000544153,
+          "talker_enqueue_ms": 218.16570000373758,
+          "talker_self_ms": 85.95400006743148,
+          "cp_calls": 15,
+          "cp_synced_ms": 132.31129993801005,
+          "cp_enqueue_ms": 125.25040004402399
+        },
+        {
+          "token": 6,
+          "talker_synced_ms": 224.96680001495406,
+          "talker_enqueue_ms": 224.1527000151109,
+          "talker_self_ms": 89.51779996277764,
+          "cp_calls": 15,
+          "cp_synced_ms": 135.44900005217642,
+          "cp_enqueue_ms": 128.80730000324547
+        },
+        {
+          "token": 7,
+          "talker_synced_ms": 211.33600000757724,
+          "talker_enqueue_ms": 211.21820001280867,
+          "talker_self_ms": 82.34599998104386,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.99000002653338,
+          "cp_enqueue_ms": 122.27380002150312
+        },
+        {
+          "token": 8,
+          "talker_synced_ms": 228.55060000438243,
+          "talker_enqueue_ms": 228.41919999336824,
+          "talker_self_ms": 87.32270001200959,
+          "cp_calls": 15,
+          "cp_synced_ms": 141.22789999237284,
+          "cp_enqueue_ms": 133.96789995022118
+        },
+        {
+          "token": 9,
+          "talker_synced_ms": 214.7889000189025,
+          "talker_enqueue_ms": 214.66319999308325,
+          "talker_self_ms": 85.93069997732528,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.85820004157722,
+          "cp_enqueue_ms": 122.1779000479728
+        },
+        {
+          "token": 10,
+          "talker_synced_ms": 224.80689999065362,
+          "talker_enqueue_ms": 224.67269998742267,
+          "talker_self_ms": 90.77039992553182,
+          "cp_calls": 15,
+          "cp_synced_ms": 134.0365000651218,
+          "cp_enqueue_ms": 126.99490002705716
+        },
+        {
+          "token": 11,
+          "talker_synced_ms": 217.13659999659285,
+          "talker_enqueue_ms": 216.92549998988397,
+          "talker_self_ms": 84.89149998058565,
+          "cp_calls": 15,
+          "cp_synced_ms": 132.2451000160072,
+          "cp_enqueue_ms": 123.7130000081379
+        },
+        {
+          "token": 12,
+          "talker_synced_ms": 355.9665000066161,
+          "talker_enqueue_ms": 355.78979999991134,
+          "talker_self_ms": 88.3670000184793,
+          "cp_calls": 15,
+          "cp_synced_ms": 267.5994999881368,
+          "cp_enqueue_ms": 261.4985999534838
+        },
+        {
+          "token": 13,
+          "talker_synced_ms": 214.928899978986,
+          "talker_enqueue_ms": 214.80189997237176,
+          "talker_self_ms": 87.35579997301102,
+          "cp_calls": 15,
+          "cp_synced_ms": 127.573100005975,
+          "cp_enqueue_ms": 121.56240004696883
+        },
+        {
+          "token": 14,
+          "talker_synced_ms": 216.77620001719333,
+          "talker_enqueue_ms": 216.6577000170946,
+          "talker_self_ms": 85.38689999841154,
+          "cp_calls": 15,
+          "cp_synced_ms": 131.3893000187818,
+          "cp_enqueue_ms": 124.08029998186976
+        },
+        {
+          "token": 15,
+          "talker_synced_ms": 224.37630000058562,
+          "talker_enqueue_ms": 224.0894999995362,
+          "talker_self_ms": 88.96580006694421,
+          "cp_calls": 15,
+          "cp_synced_ms": 135.4104999336414,
+          "cp_enqueue_ms": 130.9078999911435
+        },
+        {
+          "token": 16,
+          "talker_synced_ms": 228.82530000060797,
+          "talker_enqueue_ms": 228.42950001358986,
+          "talker_self_ms": 98.5002999950666,
+          "cp_calls": 15,
+          "cp_synced_ms": 130.32500000554137,
+          "cp_enqueue_ms": 122.22770001972094
+        },
+        {
+          "token": 17,
+          "talker_synced_ms": 221.4912000054028,
+          "talker_enqueue_ms": 220.94970001489855,
+          "talker_self_ms": 89.14980001281947,
+          "cp_calls": 15,
+          "cp_synced_ms": 132.34139999258332,
+          "cp_enqueue_ms": 126.9967999542132
+        },
+        {
+          "token": 18,
+          "talker_synced_ms": 212.9373000061605,
+          "talker_enqueue_ms": 212.31729999999516,
+          "talker_self_ms": 82.96270002028905,
+          "cp_calls": 15,
+          "cp_synced_ms": 129.97459998587146,
+          "cp_enqueue_ms": 121.95220004650764
+        },
+        {
+          "token": 19,
+          "talker_synced_ms": 209.45690001826733,
+          "talker_enqueue_ms": 208.92010000534356,
+          "talker_self_ms": 80.19719991716556,
+          "cp_calls": 15,
+          "cp_synced_ms": 129.25970010110177,
+          "cp_enqueue_ms": 123.2022000476718
+        },
+        {
+          "token": 20,
+          "talker_synced_ms": 206.00609999382868,
+          "talker_enqueue_ms": 205.88120000320487,
+          "talker_self_ms": 77.47359995846637,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.53250003536232,
+          "cp_enqueue_ms": 120.5619000538718
+        },
+        {
+          "token": 21,
+          "talker_synced_ms": 205.45280000078492,
+          "talker_enqueue_ms": 205.1832999859471,
+          "talker_self_ms": 80.47599997371435,
+          "cp_calls": 15,
+          "cp_synced_ms": 124.97680002707057,
+          "cp_enqueue_ms": 120.5278001143597
+        },
+        {
+          "token": 22,
+          "talker_synced_ms": 211.42189999227412,
+          "talker_enqueue_ms": 211.00040001329035,
+          "talker_self_ms": 87.62060001026839,
+          "cp_calls": 15,
+          "cp_synced_ms": 123.80129998200573,
+          "cp_enqueue_ms": 116.65819995687343
+        },
+        {
+          "token": 23,
+          "talker_synced_ms": 210.18569997977465,
+          "talker_enqueue_ms": 209.82679998269305,
+          "talker_self_ms": 86.44679994904436,
+          "cp_calls": 15,
+          "cp_synced_ms": 123.73890003073029,
+          "cp_enqueue_ms": 117.04649997409433
+        },
+        {
+          "token": 24,
+          "talker_synced_ms": 216.28860000055283,
+          "talker_enqueue_ms": 215.68459999980405,
+          "talker_self_ms": 87.78440006426536,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.50419993628748,
+          "cp_enqueue_ms": 121.19079998228699
+        },
+        {
+          "token": 25,
+          "talker_synced_ms": 210.01110001816414,
+          "talker_enqueue_ms": 209.90560000063851,
+          "talker_self_ms": 84.83940004953183,
+          "cp_calls": 15,
+          "cp_synced_ms": 125.17169996863231,
+          "cp_enqueue_ms": 117.84190006437711
+        },
+        {
+          "token": 26,
+          "talker_synced_ms": 213.40320000308566,
+          "talker_enqueue_ms": 212.88870001444593,
+          "talker_self_ms": 84.49539987486787,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.9078001282178,
+          "cp_enqueue_ms": 121.1829001258593
+        },
+        {
+          "token": 27,
+          "talker_synced_ms": 209.60999999078922,
+          "talker_enqueue_ms": 209.08209998742677,
+          "talker_self_ms": 81.71699996455573,
+          "cp_calls": 15,
+          "cp_synced_ms": 127.8930000262335,
+          "cp_enqueue_ms": 121.46290007513016
+        },
+        {
+          "token": 28,
+          "talker_synced_ms": 212.20700000412762,
+          "talker_enqueue_ms": 212.1120000083465,
+          "talker_self_ms": 83.90540000982583,
+          "cp_calls": 15,
+          "cp_synced_ms": 128.3015999943018,
+          "cp_enqueue_ms": 120.88949995813891
+        },
+        {
+          "token": 29,
+          "talker_synced_ms": 199.00509997387417,
+          "talker_enqueue_ms": 198.91089998418465,
+          "talker_self_ms": 75.95259996014647,
+          "cp_calls": 15,
+          "cp_synced_ms": 123.0525000137277,
+          "cp_enqueue_ms": 120.94189997878857
+        },
+        {
+          "token": 30,
+          "talker_synced_ms": 195.8724999858532,
+          "talker_enqueue_ms": 195.7770999870263,
+          "talker_self_ms": 76.97840000037104,
+          "cp_calls": 15,
+          "cp_synced_ms": 118.89409998548217,
+          "cp_enqueue_ms": 117.38740003784187
+        },
+        {
+          "token": 31,
+          "talker_synced_ms": 196.7585000093095,
+          "talker_enqueue_ms": 196.6598000144586,
+          "talker_self_ms": 73.42290005180985,
+          "cp_calls": 15,
+          "cp_synced_ms": 123.33559995749965,
+          "cp_enqueue_ms": 122.00419994769618
+        },
+        {
+          "token": 32,
+          "talker_synced_ms": 196.33479998447,
+          "talker_enqueue_ms": 196.2405999947805,
+          "talker_self_ms": 75.62859999598004,
+          "cp_calls": 15,
+          "cp_synced_ms": 120.70619998848997,
+          "cp_enqueue_ms": 119.19519997900352
+        },
+        {
+          "token": 33,
+          "talker_synced_ms": 208.344999991823,
+          "talker_enqueue_ms": 208.24350000475533,
+          "talker_self_ms": 78.14410005812533,
+          "cp_calls": 15,
+          "cp_synced_ms": 130.20089993369766,
+          "cp_enqueue_ms": 127.17490002978593
+        },
+        {
+          "token": 34,
+          "talker_synced_ms": 196.66670000879094,
+          "talker_enqueue_ms": 196.5632000064943,
+          "talker_self_ms": 76.33170002372935,
+          "cp_calls": 15,
+          "cp_synced_ms": 120.33499998506159,
+          "cp_enqueue_ms": 118.58469998696819
+        },
+        {
+          "token": 35,
+          "talker_synced_ms": 222.86549999262206,
+          "talker_enqueue_ms": 221.8904999899678,
+          "talker_self_ms": 86.77509988774545,
+          "cp_calls": 15,
+          "cp_synced_ms": 136.0904001048766,
+          "cp_enqueue_ms": 126.86650003888644
+        },
+        {
+          "token": 36,
+          "talker_synced_ms": 249.43170000915416,
+          "talker_enqueue_ms": 248.7871999910567,
+          "talker_self_ms": 103.70130007504486,
+          "cp_calls": 15,
+          "cp_synced_ms": 145.7303999341093,
+          "cp_enqueue_ms": 133.79019999410957
+        },
+        {
+          "token": 37,
+          "talker_synced_ms": 768.2259000139311,
+          "talker_enqueue_ms": 766.0889000108,
+          "talker_self_ms": 390.8808000269346,
+          "cp_calls": 15,
+          "cp_synced_ms": 377.3450999869965,
+          "cp_enqueue_ms": 370.42329998803325
+        },
+        {
+          "token": 38,
+          "talker_synced_ms": 481.6582999774255,
+          "talker_enqueue_ms": 481.46369997994043,
+          "talker_self_ms": 307.31559995911084,
+          "cp_calls": 15,
+          "cp_synced_ms": 174.34270001831464,
+          "cp_enqueue_ms": 164.8391000344418
+        },
+        {
+          "token": 39,
+          "talker_synced_ms": 355.350300000282,
+          "talker_enqueue_ms": 353.09990000678226,
+          "talker_self_ms": 135.8958000491839,
+          "cp_calls": 15,
+          "cp_synced_ms": 219.45449995109811,
+          "cp_enqueue_ms": 202.3324000183493
+        },
+        {
+          "token": 40,
+          "talker_synced_ms": 255.64079999458045,
+          "talker_enqueue_ms": 255.4496999946423,
+          "talker_self_ms": 93.21150000323541,
+          "cp_calls": 15,
+          "cp_synced_ms": 162.42929999134503,
+          "cp_enqueue_ms": 154.0738000185229
+        },
+        {
+          "token": 41,
+          "talker_synced_ms": 217.6096999901347,
+          "talker_enqueue_ms": 213.57069999794476,
+          "talker_self_ms": 83.58929998939857,
+          "cp_calls": 15,
+          "cp_synced_ms": 134.02040000073612,
+          "cp_enqueue_ms": 129.64590001502074
+        },
+        {
+          "token": 42,
+          "talker_synced_ms": 264.88139998400584,
+          "talker_enqueue_ms": 264.2923000094015,
+          "talker_self_ms": 104.03260006569326,
+          "cp_calls": 15,
+          "cp_synced_ms": 160.84879991831258,
+          "cp_enqueue_ms": 142.26719993166625
+        },
+        {
+          "token": 43,
+          "talker_synced_ms": 287.98799999640323,
+          "talker_enqueue_ms": 286.9403999939095,
+          "talker_self_ms": 113.66409997572191,
+          "cp_calls": 15,
+          "cp_synced_ms": 174.32390002068132,
+          "cp_enqueue_ms": 154.2866000381764
+        },
+        {
+          "token": 44,
+          "talker_synced_ms": 305.97000001580454,
+          "talker_enqueue_ms": 300.74320000130683,
+          "talker_self_ms": 130.2746999426745,
+          "cp_calls": 15,
+          "cp_synced_ms": 175.69530007313006,
+          "cp_enqueue_ms": 153.4072000067681
+        },
+        {
+          "token": 45,
+          "talker_synced_ms": 350.1016999944113,
+          "talker_enqueue_ms": 348.7341000000015,
+          "talker_self_ms": 130.66650004475378,
+          "cp_calls": 15,
+          "cp_synced_ms": 219.43519994965754,
+          "cp_enqueue_ms": 193.83500004187226
+        },
+        {
+          "token": 46,
+          "talker_synced_ms": 247.62080001528375,
+          "talker_enqueue_ms": 247.52480001188815,
+          "talker_self_ms": 114.6252000471577,
+          "cp_calls": 15,
+          "cp_synced_ms": 132.99559996812604,
+          "cp_enqueue_ms": 131.42819999484345
+        },
+        {
+          "token": 47,
+          "talker_synced_ms": 295.08500001975335,
+          "talker_enqueue_ms": 294.94100000010803,
+          "talker_self_ms": 160.8640000631567,
+          "cp_calls": 15,
+          "cp_synced_ms": 134.22099995659664,
+          "cp_enqueue_ms": 132.61109997984022
+        },
+        {
+          "token": 48,
+          "talker_synced_ms": 277.83269999781623,
+          "talker_enqueue_ms": 277.7199999836739,
+          "talker_self_ms": 106.33560005226173,
+          "cp_calls": 15,
+          "cp_synced_ms": 171.4970999455545,
+          "cp_enqueue_ms": 169.679799961159
+        },
+        {
+          "token": 49,
+          "talker_synced_ms": 268.76809998066165,
+          "talker_enqueue_ms": 268.6618999869097,
+          "talker_self_ms": 95.03900000709109,
+          "cp_calls": 15,
+          "cp_synced_ms": 173.72909997357056,
+          "cp_enqueue_ms": 172.15069994563237
+        },
+        {
+          "token": 50,
+          "talker_synced_ms": 247.08200001623482,
+          "talker_enqueue_ms": 246.9870000204537,
+          "talker_self_ms": 86.44850002019666,
+          "cp_calls": 15,
+          "cp_synced_ms": 160.63349999603815,
+          "cp_enqueue_ms": 158.82799998507835
+        },
+        {
+          "token": 51,
+          "talker_synced_ms": 237.34789999434724,
+          "talker_enqueue_ms": 237.24940000101924,
+          "talker_self_ms": 84.37049994245172,
+          "cp_calls": 15,
+          "cp_synced_ms": 152.97740005189553,
+          "cp_enqueue_ms": 151.1558000347577
+        },
+        {
+          "token": 52,
+          "talker_synced_ms": 222.6127999892924,
+          "talker_enqueue_ms": 222.46190000441857,
+          "talker_self_ms": 79.50619995244779,
+          "cp_calls": 15,
+          "cp_synced_ms": 143.1066000368446,
+          "cp_enqueue_ms": 141.5082999446895
+        },
+        {
+          "token": 53,
+          "talker_synced_ms": 244.16080000810325,
+          "talker_enqueue_ms": 244.04900000081398,
+          "talker_self_ms": 93.66689997841604,
+          "cp_calls": 15,
+          "cp_synced_ms": 150.4939000296872,
+          "cp_enqueue_ms": 148.83089999784715
+        },
+        {
+          "token": 54,
+          "talker_synced_ms": 255.51370001630858,
+          "talker_enqueue_ms": 255.38950000191107,
+          "talker_self_ms": 88.56220002053306,
+          "cp_calls": 15,
+          "cp_synced_ms": 166.95149999577552,
+          "cp_enqueue_ms": 165.3204999747686
+        },
+        {
+          "token": 55,
+          "talker_synced_ms": 277.2666999953799,
+          "talker_enqueue_ms": 277.14689998538233,
+          "talker_self_ms": 112.14250000193715,
+          "cp_calls": 15,
+          "cp_synced_ms": 165.12419999344274,
+          "cp_enqueue_ms": 163.30629994627088
+        },
+        {
+          "token": 56,
+          "talker_synced_ms": 266.80990000022575,
+          "talker_enqueue_ms": 266.7125000152737,
+          "talker_self_ms": 88.87769994908012,
+          "cp_calls": 15,
+          "cp_synced_ms": 177.93220005114563,
+          "cp_enqueue_ms": 175.97210008534603
+        },
+        {
+          "token": 57,
+          "talker_synced_ms": 252.5051000120584,
+          "talker_enqueue_ms": 252.32720002532005,
+          "talker_self_ms": 96.22460009995848,
+          "cp_calls": 15,
+          "cp_synced_ms": 156.2804999120999,
+          "cp_enqueue_ms": 154.26539996406063
+        }
+      ],
+      "audio_finite": true
+    },
+    {
+      "device": "cpu",
+      "dtype": "float32",
+      "status": "ok",
+      "model_load_s": 1.7814960999821778,
+      "prompt_build_s": 0.4127380999852903,
+      "total_generate_s": 13.077489100018283,
+      "audio_s": 4.8,
+      "sample_rate": 24000,
+      "rtf": 2.7244768958371424,
+      "max_new_tokens": 192,
+      "talker_calls": 61,
+      "talker_prefill_calls": 1,
+      "token_steps": 60,
+      "token_steps_hit_cap": false,
+      "code_frames": [
+        60
+      ],
+      "code_frames_total": 60,
+      "codec_hz": 12.5,
+      "talker": {
+        "prefill": {
+          "n": 1,
+          "median_s": 0.17562190000899136,
+          "median_ms": 175.62190000899136,
+          "mean_s": 0.17562190000899136,
+          "min_s": 0.17562190000899136,
+          "max_s": 0.17562190000899136,
+          "p95_s": 0.17562190000899136,
+          "p95_ms": 175.62190000899136,
+          "sum_s": 0.17562190000899136,
+          "stdev_s": 0.0
+        },
+        "decode_synced": {
+          "n": 60,
+          "median_s": 0.1707278999965638,
+          "median_ms": 170.7278999965638,
+          "mean_s": 0.17111772833256206,
+          "min_s": 0.14489110000431538,
+          "max_s": 0.19418009999208152,
+          "p95_s": 0.1878463799948804,
+          "p95_ms": 187.8463799948804,
+          "sum_s": 10.267063699953724,
+          "stdev_s": 0.010259379267555374
+        },
+        "decode_enqueue": {
+          "n": 60,
+          "median_s": 0.17072634998476133,
+          "median_ms": 170.72634998476133,
+          "mean_s": 0.17111626666640709,
+          "min_s": 0.14488939999137074,
+          "max_s": 0.19417829997837543,
+          "p95_s": 0.1878446950111538,
+          "p95_ms": 187.84469501115382,
+          "sum_s": 10.266975999984425,
+          "stdev_s": 0.010259325073338292
+        },
+        "decode_self": {
+          "n": 60,
+          "median_s": 0.05926180000824388,
+          "median_ms": 59.26180000824388,
+          "mean_s": 0.06011749667086406,
+          "min_s": 0.051598999998532236,
+          "max_s": 0.06864580002729781,
+          "p95_s": 0.06693993500521174,
+          "p95_ms": 66.93993500521174,
+          "sum_s": 3.6070498002518434,
+          "stdev_s": 0.0042929369117204064
+        },
+        "prefill_positions": [
+          75
+        ]
+      },
+      "talker_generate": {
+        "synced_s": 10.551338499994017,
+        "enqueue_s": 10.551337600016268
+      },
+      "code_predictor": {
+        "calls": 900,
+        "calls_per_token": {
+          "n": 60,
+          "median_s": 15.0,
+          "median_ms": 15000.0,
+          "mean_s": 15.0,
+          "min_s": 15.0,
+          "max_s": 15.0,
+          "p95_s": 15.0,
+          "p95_ms": 15000.0,
+          "sum_s": 900.0,
+          "stdev_s": 0.0
+        },
+        "prefill": {
+          "n": 60,
+          "median_s": 0.0092459500010591,
+          "median_ms": 9.2459500010591,
+          "mean_s": 0.009076449999702163,
+          "min_s": 0.007191199983935803,
+          "max_s": 0.010771600005682558,
+          "p95_s": 0.010638139974616934,
+          "p95_ms": 10.638139974616934,
+          "sum_s": 0.5445869999821298,
+          "stdev_s": 0.0009203875596541578
+        },
+        "prefill_positions": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "decode": {
+          "n": 840,
+          "median_s": 0.0073086499905912206,
+          "median_ms": 7.308649990591221,
+          "mean_s": 0.0072802701187139884,
+          "min_s": 0.004255999985616654,
+          "max_s": 0.012616899999557063,
+          "p95_s": 0.008885104990622493,
+          "p95_ms": 8.885104990622493,
+          "sum_s": 6.1154268997197505,
+          "stdev_s": 0.001056518556007243
+        },
+        "decode_enqueue": {
+          "n": 840,
+          "median_s": 0.00730719999410212,
+          "median_ms": 7.30719999410212,
+          "mean_s": 0.0072789435710763515,
+          "min_s": 0.004255299980286509,
+          "max_s": 0.012615300016477704,
+          "p95_s": 0.008883710006193722,
+          "p95_ms": 8.883710006193722,
+          "sum_s": 6.114312599704135,
+          "stdev_s": 0.0010564020533902914
+        },
+        "all_synced": {
+          "n": 900,
+          "median_s": 0.007396800006972626,
+          "median_ms": 7.396800006972626,
+          "mean_s": 0.0074000154441132004,
+          "min_s": 0.004255999985616654,
+          "max_s": 0.012616899999557063,
+          "p95_s": 0.009404855014872737,
+          "p95_ms": 9.404855014872737,
+          "sum_s": 6.66001389970188,
+          "stdev_s": 0.0011394281481582347
+        },
+        "per_token_sum": {
+          "n": 60,
+          "median_s": 0.11214614997152239,
+          "median_ms": 112.14614997152239,
+          "mean_s": 0.111000231661698,
+          "min_s": 0.09228009992511943,
+          "max_s": 0.12747269991086796,
+          "p95_s": 0.12168841997918206,
+          "p95_ms": 121.68841997918206,
+          "sum_s": 6.66001389970188,
+          "stdev_s": 0.007161505242813642
+        }
+      },
+      "core_generate_s": 10.561762099998305,
+      "core_generate_enqueue_s": 10.561760899989167,
+      "tokenizer_decode_s": 2.514896599983331,
+      "tokenizer_decode_enqueue_s": 2.514894499996444,
+      "shares": {
+        "talker_sum_s": 10.267063699953724,
+        "cp_sum_s": 6.66001389970188,
+        "talker_self_sum_s": 3.6070498002518434,
+        "cp_of_talker": 0.6486775668618768,
+        "cp_of_core": 0.6305779127237632,
+        "talker_of_core": 0.9720976104882509,
+        "core_of_total": 0.8076292030695356,
+        "tokenizer_of_total": 0.19230729849966496,
+        "ar_plus_decode_gap_s": 0.0008304000366479158
+      },
+      "steps": [
+        {
+          "token": 0,
+          "talker_synced_ms": 164.17279999586754,
+          "talker_enqueue_ms": 164.17140001431108,
+          "talker_self_ms": 59.5884999493137,
+          "cp_calls": 15,
+          "cp_synced_ms": 104.58430004655384,
+          "cp_enqueue_ms": 104.5655999914743
+        },
+        {
+          "token": 1,
+          "talker_synced_ms": 178.42129999189638,
+          "talker_enqueue_ms": 178.41989998123609,
+          "talker_self_ms": 62.23019995377399,
+          "cp_calls": 15,
+          "cp_synced_ms": 116.19110003812239,
+          "cp_enqueue_ms": 116.17019993718714
+        },
+        {
+          "token": 2,
+          "talker_synced_ms": 164.3305999750737,
+          "talker_enqueue_ms": 164.32879999047145,
+          "talker_self_ms": 55.18329996266402,
+          "cp_calls": 15,
+          "cp_synced_ms": 109.14730001240969,
+          "cp_enqueue_ms": 109.1277000377886
+        },
+        {
+          "token": 3,
+          "talker_synced_ms": 180.17710000276566,
+          "talker_enqueue_ms": 180.17580002197064,
+          "talker_self_ms": 68.64580002729781,
+          "cp_calls": 15,
+          "cp_synced_ms": 111.53129997546785,
+          "cp_enqueue_ms": 111.51129999780096
+        },
+        {
+          "token": 4,
+          "talker_synced_ms": 174.38929999480024,
+          "talker_enqueue_ms": 174.38789998413995,
+          "talker_self_ms": 59.05039998469874,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.3389000101015,
+          "cp_enqueue_ms": 115.31829996965826
+        },
+        {
+          "token": 5,
+          "talker_synced_ms": 177.61079999036156,
+          "talker_enqueue_ms": 177.60930000804365,
+          "talker_self_ms": 65.57510001584888,
+          "cp_calls": 15,
+          "cp_synced_ms": 112.03569997451268,
+          "cp_enqueue_ms": 112.01579999760725
+        },
+        {
+          "token": 6,
+          "talker_synced_ms": 153.4150000079535,
+          "talker_enqueue_ms": 153.41389999957755,
+          "talker_self_ms": 51.598999998532236,
+          "cp_calls": 15,
+          "cp_synced_ms": 101.81600000942126,
+          "cp_enqueue_ms": 101.79720001178794
+        },
+        {
+          "token": 7,
+          "talker_synced_ms": 175.01000000629574,
+          "talker_enqueue_ms": 175.008499994874,
+          "talker_self_ms": 64.8358000034932,
+          "cp_calls": 15,
+          "cp_synced_ms": 110.17420000280254,
+          "cp_enqueue_ms": 110.15309998765588
+        },
+        {
+          "token": 8,
+          "talker_synced_ms": 162.09630001685582,
+          "talker_enqueue_ms": 162.09460000391118,
+          "talker_self_ms": 54.62140004965477,
+          "cp_calls": 15,
+          "cp_synced_ms": 107.47489996720105,
+          "cp_enqueue_ms": 107.45580002549104
+        },
+        {
+          "token": 9,
+          "talker_synced_ms": 194.18009999208152,
+          "talker_enqueue_ms": 194.17829997837543,
+          "talker_self_ms": 66.70740008121356,
+          "cp_calls": 15,
+          "cp_synced_ms": 127.47269991086796,
+          "cp_enqueue_ms": 127.45009988429956
+        },
+        {
+          "token": 10,
+          "talker_synced_ms": 169.65329999220558,
+          "talker_enqueue_ms": 169.65090000303462,
+          "talker_self_ms": 54.59549999795854,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.05779999424703,
+          "cp_enqueue_ms": 115.03650006488897
+        },
+        {
+          "token": 11,
+          "talker_synced_ms": 176.233099977253,
+          "talker_enqueue_ms": 176.231799996458,
+          "talker_self_ms": 63.976500008720905,
+          "cp_calls": 15,
+          "cp_synced_ms": 112.2565999685321,
+          "cp_enqueue_ms": 112.2370999364648
+        },
+        {
+          "token": 12,
+          "talker_synced_ms": 169.91210001287982,
+          "talker_enqueue_ms": 169.91050000069663,
+          "talker_self_ms": 56.72649995540269,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.18560005747713,
+          "cp_enqueue_ms": 113.1642000109423
+        },
+        {
+          "token": 13,
+          "talker_synced_ms": 183.05469999904744,
+          "talker_enqueue_ms": 183.0533999891486,
+          "talker_self_ms": 59.239800029899925,
+          "cp_calls": 15,
+          "cp_synced_ms": 123.81489996914752,
+          "cp_enqueue_ms": 123.79379998310469
+        },
+        {
+          "token": 14,
+          "talker_synced_ms": 154.65680000488646,
+          "talker_enqueue_ms": 154.6556000248529,
+          "talker_self_ms": 56.128300027921796,
+          "cp_calls": 15,
+          "cp_synced_ms": 98.52849997696467,
+          "cp_enqueue_ms": 98.51039995555766
+        },
+        {
+          "token": 15,
+          "talker_synced_ms": 187.81659999513067,
+          "talker_enqueue_ms": 187.81490001128986,
+          "talker_self_ms": 66.92239997209981,
+          "cp_calls": 15,
+          "cp_synced_ms": 120.89420002303086,
+          "cp_enqueue_ms": 120.87469999096356
+        },
+        {
+          "token": 16,
+          "talker_synced_ms": 172.54570001387037,
+          "talker_enqueue_ms": 172.54430000321008,
+          "talker_self_ms": 58.44799993792549,
+          "cp_calls": 15,
+          "cp_synced_ms": 114.09770007594489,
+          "cp_enqueue_ms": 114.07690003397875
+        },
+        {
+          "token": 17,
+          "talker_synced_ms": 164.79180002352223,
+          "talker_enqueue_ms": 164.7903000121005,
+          "talker_self_ms": 59.04780005221255,
+          "cp_calls": 15,
+          "cp_synced_ms": 105.74399997130968,
+          "cp_enqueue_ms": 105.72530000354163
+        },
+        {
+          "token": 18,
+          "talker_synced_ms": 169.35099998954684,
+          "talker_enqueue_ms": 169.34960000799038,
+          "talker_self_ms": 59.28379998658784,
+          "cp_calls": 15,
+          "cp_synced_ms": 110.067200002959,
+          "cp_enqueue_ms": 110.04779994254932
+        },
+        {
+          "token": 19,
+          "talker_synced_ms": 185.34070000168867,
+          "talker_enqueue_ms": 185.33910001860932,
+          "talker_self_ms": 60.733300080755726,
+          "cp_calls": 15,
+          "cp_synced_ms": 124.60739992093295,
+          "cp_enqueue_ms": 124.58579998929054
+        },
+        {
+          "token": 20,
+          "talker_synced_ms": 182.09899999783374,
+          "talker_enqueue_ms": 182.0970000117086,
+          "talker_self_ms": 64.7744000016246,
+          "cp_calls": 15,
+          "cp_synced_ms": 117.32459999620914,
+          "cp_enqueue_ms": 117.30299997725524
+        },
+        {
+          "token": 21,
+          "talker_synced_ms": 164.23460000078194,
+          "talker_enqueue_ms": 164.23319999012165,
+          "talker_self_ms": 59.09630001406185,
+          "cp_calls": 15,
+          "cp_synced_ms": 105.13829998672009,
+          "cp_enqueue_ms": 105.11780000524595
+        },
+        {
+          "token": 22,
+          "talker_synced_ms": 156.82159998686984,
+          "talker_enqueue_ms": 156.82050000759773,
+          "talker_self_ms": 53.19250002503395,
+          "cp_calls": 15,
+          "cp_synced_ms": 103.62909996183589,
+          "cp_enqueue_ms": 103.61040002317168
+        },
+        {
+          "token": 23,
+          "talker_synced_ms": 144.89110000431538,
+          "talker_enqueue_ms": 144.88939999137074,
+          "talker_self_ms": 52.61100007919595,
+          "cp_calls": 15,
+          "cp_synced_ms": 92.28009992511943,
+          "cp_enqueue_ms": 92.26249999483116
+        },
+        {
+          "token": 24,
+          "talker_synced_ms": 160.31780000776052,
+          "talker_enqueue_ms": 160.31620002468117,
+          "talker_self_ms": 56.497299985494465,
+          "cp_calls": 15,
+          "cp_synced_ms": 103.82050002226606,
+          "cp_enqueue_ms": 103.80149999400601
+        },
+        {
+          "token": 25,
+          "talker_synced_ms": 178.73710001003928,
+          "talker_enqueue_ms": 178.735699999379,
+          "talker_self_ms": 63.91390002681874,
+          "cp_calls": 15,
+          "cp_synced_ms": 114.82319998322055,
+          "cp_enqueue_ms": 114.80289997416548
+        },
+        {
+          "token": 26,
+          "talker_synced_ms": 169.45149999810383,
+          "talker_enqueue_ms": 169.450199988205,
+          "talker_self_ms": 58.25239996192977,
+          "cp_calls": 15,
+          "cp_synced_ms": 111.19910003617406,
+          "cp_enqueue_ms": 111.17849996662699
+        },
+        {
+          "token": 27,
+          "talker_synced_ms": 151.81989999837242,
+          "talker_enqueue_ms": 151.81839998695068,
+          "talker_self_ms": 58.210100018186495,
+          "cp_calls": 15,
+          "cp_synced_ms": 93.60979998018593,
+          "cp_enqueue_ms": 93.5919999028556
+        },
+        {
+          "token": 28,
+          "talker_synced_ms": 158.93200002028607,
+          "talker_enqueue_ms": 158.93060000962578,
+          "talker_self_ms": 56.66440006461926,
+          "cp_calls": 15,
+          "cp_synced_ms": 102.26759995566681,
+          "cp_enqueue_ms": 102.2491000185255
+        },
+        {
+          "token": 29,
+          "talker_synced_ms": 174.5418999926187,
+          "talker_enqueue_ms": 174.54039998119697,
+          "talker_self_ms": 60.656099958578125,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.88580003404059,
+          "cp_enqueue_ms": 113.86570002650842
+        },
+        {
+          "token": 30,
+          "talker_synced_ms": 170.50290000042878,
+          "talker_enqueue_ms": 170.50159999052994,
+          "talker_self_ms": 58.208700036630034,
+          "cp_calls": 15,
+          "cp_synced_ms": 112.29419996379875,
+          "cp_enqueue_ms": 112.27389995474368
+        },
+        {
+          "token": 31,
+          "talker_synced_ms": 153.00769999157637,
+          "talker_enqueue_ms": 153.0065000115428,
+          "talker_self_ms": 56.28109991084784,
+          "cp_calls": 15,
+          "cp_synced_ms": 96.72660008072853,
+          "cp_enqueue_ms": 96.70940006617457
+        },
+        {
+          "token": 32,
+          "talker_synced_ms": 167.17810000409372,
+          "talker_enqueue_ms": 167.17649999191053,
+          "talker_self_ms": 60.89279998559505,
+          "cp_calls": 15,
+          "cp_synced_ms": 106.28530001849867,
+          "cp_enqueue_ms": 106.2664000201039
+        },
+        {
+          "token": 33,
+          "talker_synced_ms": 166.224400018109,
+          "talker_enqueue_ms": 166.22320000897162,
+          "talker_self_ms": 58.667900069849566,
+          "cp_calls": 15,
+          "cp_synced_ms": 107.55649994825944,
+          "cp_enqueue_ms": 107.53580002347007
+        },
+        {
+          "token": 34,
+          "talker_synced_ms": 165.83929999615066,
+          "talker_enqueue_ms": 165.83789998549037,
+          "talker_self_ms": 57.8036000370048,
+          "cp_calls": 15,
+          "cp_synced_ms": 108.03569995914586,
+          "cp_enqueue_ms": 108.01649992936291
+        },
+        {
+          "token": 35,
+          "talker_synced_ms": 167.13610000442713,
+          "talker_enqueue_ms": 167.13500002515502,
+          "talker_self_ms": 59.18320006458089,
+          "cp_calls": 15,
+          "cp_synced_ms": 107.95289993984625,
+          "cp_enqueue_ms": 107.93429994373582
+        },
+        {
+          "token": 36,
+          "talker_synced_ms": 161.3041999808047,
+          "talker_enqueue_ms": 161.30290000000969,
+          "talker_self_ms": 57.40939997485839,
+          "cp_calls": 15,
+          "cp_synced_ms": 103.89480000594631,
+          "cp_enqueue_ms": 103.87520006042905
+        },
+        {
+          "token": 37,
+          "talker_synced_ms": 176.57860001781955,
+          "talker_enqueue_ms": 176.57720000715926,
+          "talker_self_ms": 63.00660001579672,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.57200000202283,
+          "cp_enqueue_ms": 113.55050007114187
+        },
+        {
+          "token": 38,
+          "talker_synced_ms": 179.76529998122714,
+          "talker_enqueue_ms": 179.76389999967068,
+          "talker_self_ms": 63.533500011544675,
+          "cp_calls": 15,
+          "cp_synced_ms": 116.23179996968247,
+          "cp_enqueue_ms": 116.21069995453581
+        },
+        {
+          "token": 39,
+          "talker_synced_ms": 183.58419998548925,
+          "talker_enqueue_ms": 183.5828000039328,
+          "talker_self_ms": 67.87379996967502,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.71040001581423,
+          "cp_enqueue_ms": 115.68889999762177
+        },
+        {
+          "token": 40,
+          "talker_synced_ms": 188.41219999012537,
+          "talker_enqueue_ms": 188.4108000085689,
+          "talker_self_ms": 67.11159995757043,
+          "cp_calls": 15,
+          "cp_synced_ms": 121.30060003255494,
+          "cp_enqueue_ms": 121.28060002578422
+        },
+        {
+          "token": 41,
+          "talker_synced_ms": 179.75969999679364,
+          "talker_enqueue_ms": 179.75829998613335,
+          "talker_self_ms": 65.01409993506968,
+          "cp_calls": 15,
+          "cp_synced_ms": 114.74560006172396,
+          "cp_enqueue_ms": 114.72360003972426
+        },
+        {
+          "token": 42,
+          "talker_synced_ms": 179.2010999924969,
+          "talker_enqueue_ms": 179.1998999833595,
+          "talker_self_ms": 63.355399965075776,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.84570002742112,
+          "cp_enqueue_ms": 115.82419998012483
+        },
+        {
+          "token": 43,
+          "talker_synced_ms": 186.10779999289662,
+          "talker_enqueue_ms": 186.10579997766763,
+          "talker_self_ms": 66.15179998334497,
+          "cp_calls": 15,
+          "cp_synced_ms": 119.95600000955164,
+          "cp_enqueue_ms": 119.93640003493056
+        },
+        {
+          "token": 44,
+          "talker_synced_ms": 177.09509999258444,
+          "talker_enqueue_ms": 177.09370001102798,
+          "talker_self_ms": 61.81100005051121,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.28409994207323,
+          "cp_enqueue_ms": 115.26410005171783
+        },
+        {
+          "token": 45,
+          "talker_synced_ms": 170.59100000187755,
+          "talker_enqueue_ms": 170.5892999889329,
+          "talker_self_ms": 54.421700042439625,
+          "cp_calls": 15,
+          "cp_synced_ms": 116.16929995943792,
+          "cp_enqueue_ms": 116.1495000415016
+        },
+        {
+          "token": 46,
+          "talker_synced_ms": 165.31060001580045,
+          "talker_enqueue_ms": 165.30960000818595,
+          "talker_self_ms": 59.57110004965216,
+          "cp_calls": 15,
+          "cp_synced_ms": 105.73949996614829,
+          "cp_enqueue_ms": 105.72030005278066
+        },
+        {
+          "token": 47,
+          "talker_synced_ms": 173.18020001403056,
+          "talker_enqueue_ms": 173.17860000184737,
+          "talker_self_ms": 59.69130000448786,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.4889000095427,
+          "cp_enqueue_ms": 113.46859997138381
+        },
+        {
+          "token": 48,
+          "talker_synced_ms": 174.6123000048101,
+          "talker_enqueue_ms": 174.61110002477653,
+          "talker_self_ms": 65.12570002814755,
+          "cp_calls": 15,
+          "cp_synced_ms": 109.48659997666255,
+          "cp_enqueue_ms": 109.46589996456169
+        },
+        {
+          "token": 49,
+          "talker_synced_ms": 171.52130001340993,
+          "talker_enqueue_ms": 171.51990000274964,
+          "talker_self_ms": 56.04180000955239,
+          "cp_calls": 15,
+          "cp_synced_ms": 115.47950000385754,
+          "cp_enqueue_ms": 115.45799995656125
+        },
+        {
+          "token": 50,
+          "talker_synced_ms": 170.86479999125004,
+          "talker_enqueue_ms": 170.86339998058975,
+          "talker_self_ms": 58.17179998848587,
+          "cp_calls": 15,
+          "cp_synced_ms": 112.69300000276417,
+          "cp_enqueue_ms": 112.6730999967549
+        },
+        {
+          "token": 51,
+          "talker_synced_ms": 158.08539997669868,
+          "talker_enqueue_ms": 158.08409999590367,
+          "talker_self_ms": 54.86379988724366,
+          "cp_calls": 15,
+          "cp_synced_ms": 103.22160008945502,
+          "cp_enqueue_ms": 103.20200005662628
+        },
+        {
+          "token": 52,
+          "talker_synced_ms": 175.14460001257248,
+          "talker_enqueue_ms": 175.14330000267364,
+          "talker_self_ms": 61.3316000381019,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.81299997447059,
+          "cp_enqueue_ms": 113.79269996541552
+        },
+        {
+          "token": 53,
+          "talker_synced_ms": 167.62339998967946,
+          "talker_enqueue_ms": 167.6214000035543,
+          "talker_self_ms": 57.469400053378195,
+          "cp_calls": 15,
+          "cp_synced_ms": 110.15399993630126,
+          "cp_enqueue_ms": 110.13509993790649
+        },
+        {
+          "token": 54,
+          "talker_synced_ms": 175.70369999157265,
+          "talker_enqueue_ms": 175.7023999816738,
+          "talker_self_ms": 62.59349995525554,
+          "cp_calls": 15,
+          "cp_synced_ms": 113.11020003631711,
+          "cp_enqueue_ms": 113.089000020409
+        },
+        {
+          "token": 55,
+          "talker_synced_ms": 188.50739998742938,
+          "talker_enqueue_ms": 188.50589997600764,
+          "talker_self_ms": 66.93090000771917,
+          "cp_calls": 15,
+          "cp_synced_ms": 121.5764999797102,
+          "cp_enqueue_ms": 121.55580005492084
+        },
+        {
+          "token": 56,
+          "talker_synced_ms": 177.75520001305267,
+          "talker_enqueue_ms": 177.75350000010803,
+          "talker_self_ms": 65.72879999293946,
+          "cp_calls": 15,
+          "cp_synced_ms": 112.02640002011321,
+          "cp_enqueue_ms": 112.00570003711618
+        },
+        {
+          "token": 57,
+          "talker_synced_ms": 158.61809998750687,
+          "talker_enqueue_ms": 158.6167000059504,
+          "talker_self_ms": 55.75569998472929,
+          "cp_calls": 15,
+          "cp_synced_ms": 102.86240000277758,
+          "cp_enqueue_ms": 102.8433000028599
+        },
+        {
+          "token": 58,
+          "talker_synced_ms": 169.38160001882352,
+          "talker_enqueue_ms": 169.37990000587888,
+          "talker_self_ms": 61.45210002432577,
+          "cp_calls": 15,
+          "cp_synced_ms": 107.92949999449775,
+          "cp_enqueue_ms": 107.90929998620413
+        },
+        {
+          "token": 59,
+          "talker_synced_ms": 169.46179998922162,
+          "talker_enqueue_ms": 169.46049997932278,
+          "talker_self_ms": 54.588900005910546,
+          "cp_calls": 15,
+          "cp_synced_ms": 114.87289998331107,
+          "cp_enqueue_ms": 114.8537999833934
+        }
+      ],
+      "audio_finite": true
+    }
+  ],
+  "comparison": {
+    "token_steps": {
+      "xpu": 58,
+      "cpu": 60
+    },
+    "talker_median_ms": {
+      "xpu": 222.73914999095723,
+      "cpu": 170.7278999965638
+    },
+    "talker_median_ratio_xpu_over_cpu": 1.304644114965628,
+    "cp_per_token_median_ms": {
+      "xpu": 133.50799998443108,
+      "cpu": 112.14614997152239
+    },
+    "cp_per_token_ratio_xpu_over_cpu": 1.1904822414174108,
+    "total_s": {
+      "xpu": 22.11470860001282,
+      "cpu": 13.077489100018283
+    },
+    "total_ratio_xpu_over_cpu": 1.691051579617214,
+    "core_s": {
+      "xpu": 16.88599210002576,
+      "cpu": 10.561762099998305
+    },
+    "core_ratio_xpu_over_cpu": 1.5987855000093658,
+    "tokenizer_decode_s": {
+      "xpu": 5.220753200002946,
+      "cpu": 2.514896599983331
+    },
+    "tokenizer_decode_ratio_xpu_over_cpu": 2.0759315512365597
+  },
+  "raw_perf_reference": {
+    "matmul": {
+      "n2048_bfloat16": {
+        "xpu": 15.819400877778119,
+        "cpu": 0.7901042682005951
+      },
+      "n2048_float32": {
+        "xpu": 5.535821741398874,
+        "cpu": 0.7984101005466098
+      },
+      "n4096_bfloat16": {
+        "xpu": 32.54572137470167,
+        "cpu": 0.8484223814290668
+      },
+      "n4096_float32": {
+        "xpu": 6.1169344499497225,
+        "cpu": 0.4635570941205463
+      }
+    },
+    "small_matmul": {
+      "n128_bfloat16": {
+        "xpu": 174.20000222045928,
+        "cpu": 39.54999556299299
+      },
+      "n128_float32": {
+        "xpu": 91.59999899566174,
+        "cpu": 30.24999750778079
+      },
+      "n512_bfloat16": {
+        "xpu": 217.9000002797693,
+        "cpu": 428.5000031813979
+      },
+      "n512_float32": {
+        "xpu": 255.8999985922128,
+        "cpu": 626.7499993555248
+      }
+    },
+    "sync_floor": {
+      "device": "xpu",
+      "samples": 50,
+      "note": "empty synchronize() call",
+      "median_s": 5.149999924469739e-05,
+      "mean_s": 5.8007999905385076e-05,
+      "min_s": 4.749998333863914e-05,
+      "max_s": 0.00017919999663718045,
+      "p95_s": 8.390000584768126e-05,
+      "stdev_s": 2.05615625621844e-05,
+      "samples_s": [
+        0.00017919999663718045,
+        5.4500007536262274e-05,
+        7.2900002123788e-05,
+        5.4800009820610285e-05,
+        5.060000694356859e-05,
+        5.1099981646984816e-05,
+        5.870001041330397e-05,
+        5.299999611452222e-05,
+        5.080000846646726e-05,
+        5.1499984692782164e-05,
+        5.219999002292752e-05,
+        5.160001455806196e-05,
+        5.040000542066991e-05,
+        4.859999171458185e-05,
+        4.909999552182853e-05,
+        4.909999552182853e-05,
+        6.150000263005495e-05,
+        5.609999061562121e-05,
+        5.699999746866524e-05,
+        5.140001303516328e-05,
+        5.1099981646984816e-05,
+        4.840001929551363e-05,
+        4.749998333863914e-05,
+        5.150001379661262e-05,
+        5.269999383017421e-05,
+        5.0499977078288794e-05,
+        5.040000542066991e-05,
+        5.060000694356859e-05,
+        5.050000618211925e-05,
+        5.1799986977130175e-05,
+        5.120001151226461e-05,
+        6.859999848529696e-05,
+        6.46000262349844e-05,
+        5.1000009989365935e-05,
+        6.0699996538460255e-05,
+        4.959999932907522e-05,
+        6.600000779144466e-05,
+        6.229997961781919e-05,
+        5.400000372901559e-05,
+        9.290000889450312e-05,
+        0.00010779997683130205,
+        5.490001058205962e-05,
+        5.1799986977130175e-05,
+        5.120001151226461e-05,
+        5.0499977078288794e-05,
+        5.120001151226461e-05,
+        5.2499992307275534e-05,
+        5.01000031363219e-05,
+        5.050000618211925e-05,
+        4.990000161342323e-05
+      ],
+      "median_us": 51.49999924469739,
+      "p95_us": 83.90000584768126
+    }
+  }
+}

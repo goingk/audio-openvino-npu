@@ -1,0 +1,28 @@
+{
+  "backend": "PyTorch",
+  "device": "CPU",
+  "precision": "float32",
+  "torch_version": "2.11.0+xpu",
+  "text": "今天天气真不错，我们下午一起去公园散步吧。",
+  "language": "Chinese",
+  "reference_audio": "D:\\project\\audio\\tts\\Voice Repository\\八重神子.wav",
+  "warmup_runs": 1,
+  "measured_runs": 3,
+  "model_load_seconds": 3.45,
+  "seconds": [
+    20.595,
+    14.442,
+    32.693
+  ],
+  "audio_seconds": [
+    4.8,
+    4.48,
+    4.96
+  ],
+  "median_seconds": 20.595,
+  "median_audio_seconds": 4.8,
+  "median_rtf": 4.291,
+  "sample_rate": 24000,
+  "torch_threads": 16,
+  "wav": "D:\\project\\audio\\tts\\benchmark\\cpu_benchmark.wav"
+}

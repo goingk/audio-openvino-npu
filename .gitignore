@@ -1,0 +1,102 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+.venv-*/
+pip-wheel-metadata/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.template
+.local/
+secrets/
+secrets.*
+
+# Local-only agent instructions
+/AGENTS.md
+**/AGENTS.md
+
+# Models, IR exports, archives and generated binaries
+/asr/models/
+/tts/models/
+*.safetensors
+*.ckpt
+*.pth
+*.pt
+*.onnx
+*.gguf
+*.h5
+*.tflite
+*.bin
+*.xml
+*.dll
+*.so
+*.dylib
+*.pkl
+*.pickle
+*.joblib
+*.npy
+*.npz
+*.part
+*.partial
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.whl
+
+# Audio: reference voice, fixtures and generated outputs stay local
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.pcm
+*.raw
+
+# OpenVINO preview workspace: keep documentation and helper script only
+/asr/preview/*
+!/asr/preview/README.md
+!/asr/preview/download_ranges.py
+
+# Experiment workspaces and runtime outputs stay local
+/asr/runs/
+/tts/runs/
+/tts/outputs/
+/tts/benchmark/ov_cache/
+/tts/Voice Repository/
+/tts/runtime/openvino-ze-gpu/
+/tts/runtime/openvino_genai/*
+!/tts/runtime/openvino_genai/__init__.py
+
+# Runtime logs
+*.log
+*.err
+*.pid
+*.stdout
+*.stderr
+nohup.out
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

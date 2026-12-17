@@ -1,0 +1,250 @@
+{
+  "text": "今天天气真不错，我们下午一起去公园散步吧。",
+  "language": "Chinese",
+  "reference_audio": "D:\\project\\audio\\tts\\Voice Repository\\八重神子.wav",
+  "reference_text": "哎呀，小家伙，你对我的口味了解得很清楚吗？",
+  "torch_version": "2.11.0+xpu",
+  "device_name": "Intel(R) Arc(TM) B390 GPU",
+  "baseline_bf16_median_seconds": 50.474,
+  "sampling_defaults": {
+    "wrapper_hard_defaults": {
+      "do_sample": true,
+      "top_k": 50,
+      "top_p": 1.0,
+      "temperature": 0.9,
+      "repetition_penalty": 1.05,
+      "subtalker_dosample": true,
+      "subtalker_top_k": 50,
+      "subtalker_top_p": 1.0,
+      "subtalker_temperature": 0.9,
+      "max_new_tokens": 2048
+    },
+    "wrapper_hard_defaults_verified_in_source": {
+      "do_sample": true,
+      "top_k": true,
+      "top_p": true,
+      "temperature": true,
+      "repetition_penalty": true,
+      "subtalker_dosample": true,
+      "subtalker_top_k": true,
+      "subtalker_top_p": true,
+      "subtalker_temperature": true,
+      "max_new_tokens": true
+    },
+    "wrapper_generate_defaults_loaded_from_config": null,
+    "core_generate_signature_defaults": {
+      "do_sample": true,
+      "subtalker_dosample": true,
+      "top_k": 50,
+      "top_p": 1.0,
+      "temperature": 0.9,
+      "subtalker_top_k": 50,
+      "subtalker_top_p": 1.0,
+      "subtalker_temperature": 0.9
+    },
+    "generate_config_json_present": false,
+    "sampler_impl": "transformers.GenerationMixin._sample -> torch.multinomial when do_sample else torch.argmax",
+    "subtalker_note": "talker.forward() calls code_predictor.generate(do_sample=subtalker_dosample) once per 12Hz frame, generating 15 extra code groups"
+  },
+  "updated_at": "2026-11-13T00:00:52+08:00",
+  "sampler_microbench": {
+    "dtype": "bfloat16",
+    "repeats": 200,
+    "multinomial": {
+      "enqueue_ms_per_call": 0.14,
+      "synced_total_ms_per_call": 0.141,
+      "hidden_sync_ms_per_call": 0.001
+    },
+    "argmax": {
+      "enqueue_ms_per_call": 0.017,
+      "synced_total_ms_per_call": 0.017,
+      "hidden_sync_ms_per_call": 0.0
+    }
+  },
+  "xpu_bfloat16": {
+    "model_load_seconds": 2.625,
+    "sampled_runs": [
+      {
+        "do_sample": true,
+        "subtalker_dosample": true,
+        "max_new_tokens": 2048,
+        "seed": 1234,
+        "generate_seconds": 18.294,
+        "sample_rate": 24000,
+        "frames": 57,
+        "audio_seconds": 4.56,
+        "rms": 0.105819,
+        "peak": 0.636719,
+        "zcr": 0.151701,
+        "spectral_centroid_hz": 2911.6,
+        "rtf": 4.012,
+        "ms_per_frame": 320.96
+      },
+      {
+        "do_sample": true,
+        "subtalker_dosample": true,
+        "max_new_tokens": 2048,
+        "seed": 1234,
+        "generate_seconds": 11.058,
+        "sample_rate": 24000,
+        "frames": 57,
+        "audio_seconds": 4.56,
+        "rms": 0.105819,
+        "peak": 0.636719,
+        "zcr": 0.151701,
+        "spectral_centroid_hz": 2911.6,
+        "rtf": 2.425,
+        "ms_per_frame": 194.01
+      }
+    ],
+    "greedy_runs": [
+      {
+        "do_sample": false,
+        "subtalker_dosample": false,
+        "max_new_tokens": 512,
+        "seed": 1234,
+        "generate_seconds": 28.728,
+        "sample_rate": 24000,
+        "frames": 131,
+        "audio_seconds": 10.48,
+        "rms": 0.069319,
+        "peak": 0.691406,
+        "zcr": 0.116822,
+        "spectral_centroid_hz": 2727.5,
+        "rtf": 2.741,
+        "ms_per_frame": 219.29
+      }
+    ]
+  },
+  "xpu_float32": {
+    "model_load_seconds": 3.289,
+    "sampled_runs": [
+      {
+        "do_sample": true,
+        "subtalker_dosample": true,
+        "max_new_tokens": 2048,
+        "seed": 1234,
+        "generate_seconds": 14.56,
+        "sample_rate": 24000,
+        "frames": 56,
+        "audio_seconds": 4.48,
+        "rms": 0.111765,
+        "peak": 0.623888,
+        "zcr": 0.168714,
+        "spectral_centroid_hz": 3030.8,
+        "rtf": 3.25,
+        "ms_per_frame": 259.99,
+        "timed": false
+      },
+      {
+        "do_sample": true,
+        "subtalker_dosample": true,
+        "max_new_tokens": 2048,
+        "seed": 1234,
+        "generate_seconds": 11.473,
+        "sample_rate": 24000,
+        "frames": 56,
+        "audio_seconds": 4.48,
+        "rms": 0.111765,
+        "peak": 0.623888,
+        "zcr": 0.168714,
+        "spectral_centroid_hz": 3030.8,
+        "rtf": 2.561,
+        "ms_per_frame": 204.87,
+        "timed": true
+      }
+    ],
+    "greedy_runs": [
+      {
+        "do_sample": false,
+        "subtalker_dosample": false,
+        "max_new_tokens": 64,
+        "seed": 1234,
+        "generate_seconds": 14.466,
+        "sample_rate": 24000,
+        "frames": 63,
+        "audio_seconds": 5.04,
+        "rms": 0.000141,
+        "peak": 0.000659,
+        "zcr": 0.033962,
+        "spectral_centroid_hz": 2027.5,
+        "rtf": 2.87,
+        "ms_per_frame": 229.62
+      }
+    ],
+    "timed_run_index": 1
+  },
+  "comparison": {
+    "fp32_vs_bf16_baseline": {
+      "bf16_baseline_median_seconds": 50.474,
+      "fp32_timed_seconds": 11.473,
+      "delta_seconds": -39.001,
+      "speed_ratio_fp32_over_bf16": 0.227,
+      "bf16_inprocess_sample_seconds": 11.058,
+      "speed_ratio_fp32_over_inprocess_bf16": 1.038,
+      "bf16_ms_per_frame": 194.01,
+      "fp32_ms_per_frame": 204.87,
+      "ms_per_frame_ratio_fp32_over_bf16": 1.056,
+      "bf16_baseline_reproduced": false,
+      "bf16_warm_vs_baseline_ratio": 0.219,
+      "note": "同一进程内 bf16 稳态 11.06s，与 50.47s 基准相差约 4.6 倍；基准测量时机器应处于高负载/降频状态。跨时段绝对耗时不可直接相减，dtype 对比应使用同进程背靠背数据。"
+    },
+    "greedy_vs_sample_bf16": {
+      "sample_seconds": 11.058,
+      "greedy_seconds": 28.728,
+      "delta_seconds": 17.67,
+      "speed_ratio_greedy_over_sample": 2.598,
+      "sample_ms_per_frame": 194.01,
+      "greedy_ms_per_frame": 219.29,
+      "greedy_frames": 131,
+      "sample_frames": 57,
+      "greedy_max_new_tokens_cap": 512
+    },
+    "bf16_repeat_determinism_same_seed": {
+      "logmel_cosine": 1.0,
+      "logmel_mae_db": 0.0,
+      "mfcc_dtw_path_cost": 256.0,
+      "duration_ratio": 1.0,
+      "codes": {
+        "frames_a": 57,
+        "frames_b": 57,
+        "compared_frames": 57,
+        "frame_all_groups_match_rate": 1.0,
+        "token_match_rate": 1.0
+      }
+    },
+    "fp32_repeat_determinism_same_seed": {
+      "logmel_cosine": 1.0,
+      "logmel_mae_db": 0.0,
+      "mfcc_dtw_path_cost": 256.0,
+      "duration_ratio": 1.0,
+      "codes": {
+        "frames_a": 56,
+        "frames_b": 56,
+        "compared_frames": 56,
+        "frame_all_groups_match_rate": 1.0,
+        "token_match_rate": 1.0
+      }
+    },
+    "precision_bf16_sample_vs_fp32_sample": {
+      "logmel_cosine": 0.9463,
+      "logmel_mae_db": 13.842,
+      "mfcc_dtw_path_cost": 312.0,
+      "duration_ratio": 0.9825
+    },
+    "precision_bf16_greedy_vs_fp32_greedy": {
+      "logmel_cosine": 0.9487,
+      "logmel_mae_db": 27.094,
+      "mfcc_dtw_path_cost": 256.0,
+      "duration_ratio": 0.4809,
+      "codes": {
+        "frames_a": 131,
+        "frames_b": 63,
+        "compared_frames": 63,
+        "frame_all_groups_match_rate": 0.0,
+        "token_match_rate": 0.0774
+      },
+      "fp32_greedy_frames_cap": 64
+    }
+  }
+}

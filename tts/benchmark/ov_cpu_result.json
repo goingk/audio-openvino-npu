@@ -1,0 +1,29 @@
+{
+  "backend": "openvino_genai",
+  "genai_version": "2026.5.0.0-1-6f2e701382e",
+  "device": "CPU",
+  "text": "今天天气真不错，我们下午一起去公园散步吧。",
+  "language": "Chinese",
+  "seed": 1234,
+  "warmup_runs": 1,
+  "measured_runs": 3,
+  "cold_load_seconds": 1.165,
+  "hot_load_seconds": 0.595,
+  "seconds": [
+    10.017,
+    10.27,
+    9.74
+  ],
+  "audio_seconds": [
+    4.16,
+    4.16,
+    4.16
+  ],
+  "median_seconds": 10.017,
+  "median_audio_seconds": 4.16,
+  "median_rtf": 2.408,
+  "sample_rate": 24000,
+  "rms": 0.1223,
+  "finite": true,
+  "wav": "D:\\project\\audio\\tts\\benchmark\\ov_cpu_benchmark.wav"
+}
